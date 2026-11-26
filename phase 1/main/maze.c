@@ -1,16 +1,7 @@
 /*
- * maze.c - graph map, depth-first exploration, Dijkstra shortest path.
- *
- * Coordinates: x/y in "ms of driving at NORMAL_SPEED" (no wheel encoders, so time
- * is the distance). N = +y, E = +x. Because every turn is 90 degrees, a segment
- * only ever changes one coordinate, so the error builds up slowly.
- *
- * Recognising a node we've seen before:
- *   - driving down an edge we already know -> we know exactly which node it leads to
- *   - driving down a NEW edge -> look for an existing node that is close to the
- *     estimated position AND has an unexplored exit pointing back at us.
- *     If one exists we just closed a loop, otherwise it's a new node.
- */
+maze.c
+the map (graph), exploring it (dfs) and the shortest path (dijkstra)
+*/
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,26 +15,26 @@
 
 typedef struct {
   int32_t x, y;
-  uint8_t exits;            // bit d = there is a line leaving in direction d (N E S W)
+  uint8_t exits;            // bit d = line in direction d (N E S W)
   bool circle;              // start or end circle
-  int16_t nbr[4];           // node reached through exit d, -1 = not explored
-  uint32_t len[4];          // length of that edge (ms)
+  int16_t nbr[4];           // node through exit d, -1 = not explored
+  uint32_t len[4];          // edge length in ms
 } node_t;
 
 static node_t nodes[MAZE_MAX_NODES];
 static int nodeCount = 0;
 static int curNode = 0;
 static int goalNode = -1;
-static int heading = 0;               // absolute direction the car faces, 0 = N
+static int heading = 0;               // where the car is facing, 0 = N
 static bool exploreDone = false;
 
-// route to the nearest unexplored branch (node ids), routePos = node we are at
+// route to the nearest unexplored branch, routePos = where we are on it
 static int16_t route[MAZE_MAX_NODES];
 static int routeLen = 0;
 static int routePos = 0;
 
 static const char *arriveHow = "";    // printed with the decision
-static uint32_t driftMs = 0;          // distance driven since we last knew for sure where we are
+static uint32_t driftMs = 0;          // how far we drove since we were last sure where we are
 
 static char rawPath[MAZE_MAX_MOVES + 1];
 static int rawLen = 0;
@@ -51,6 +42,8 @@ static char bestPath[MAZE_MAX_MOVES + 1];
 static int bestLen = 0;
 static int16_t bestNodes[MAZE_MAX_NODES];
 static int bestNodeCount = 0;
+static uint32_t bestDist[MAZE_MAX_MOVES + 1];   // expected driving (ms) before each move, last = to the end
+static int arriveHeading = 0;                   // heading when we got to curNode (before turning)
 
 static const int DX[4] = { 0, 1, 0, -1 };
 static const int DY[4] = { 1, 0, -1, 0 };
@@ -59,7 +52,7 @@ static const char REL_CH[] = "SRBL";
 
 #define NO_DIST 0xFFFFFFFFu
 
-// ---------- helpers ----------
+// helpers
 
 static int opposite(int d) {
   return (d + 2) % 4;
@@ -115,7 +108,7 @@ static void exitsStr(uint8_t e, char *out) {
   out[k] = '\0';
 }
 
-// shortest distance from src to every node over the edges we know
+// shortest distance from src to every node
 static void dijkstra(int src, uint32_t *dist, int16_t *prev) {
 
   bool done[MAZE_MAX_NODES] = { 0 };
@@ -147,43 +140,136 @@ static void dijkstra(int src, uint32_t *dist, int16_t *prev) {
   }
 }
 
-// existing node ahead of us (direction h from prev) near (x, y), whose exit `back`
-// points at us and isn't explored yet. The allowed error grows with the distance
-// driven since the last node we were sure about.
-static int findMatch(int prev, int h, int32_t x, int32_t y, uint32_t segMs) {
+// is node m on our line, ahead of prev (heading h) and before `limit` ms? (sideways error <= tol)
+static bool onLineAhead(int prev, int h, int m, int32_t limit, int32_t tol) {
+  int32_t ax = nodes[m].x - nodes[prev].x, ay = nodes[m].y - nodes[prev].y;
+  int32_t ahead = ax * DX[h] + ay * DY[h];
+  int32_t side = abs(ax * DY[h] - ay * DX[h]);
+  return side <= tol && ahead > MATCH_TOL_MIN / 2 && ahead < limit - MATCH_TOL_MIN / 2;
+}
+
+// how far off a node can be and still count as the same one. grows with how far we
+// drove since we were sure where we are, but stays under the shortest line we
+// measured (MATCH_TOL_EDGE_FRAC of it), otherwise on a dense track it merges 2
+// different crossings next to each other
+static int32_t matchTol(uint32_t segMs) {
+
+  uint32_t shortest = 0;
+  for (int i = 0; i < nodeCount; i++)
+    for (int d = 0; d < 4; d++)
+      if (nodes[i].nbr[d] >= 0 && nodes[i].len[d] >= 150 && (shortest == 0 || nodes[i].len[d] < shortest))
+        shortest = nodes[i].len[d];
+
+  int32_t cap = shortest ? (int32_t)(shortest * MATCH_TOL_EDGE_FRAC) : MATCH_TOL_MAX;
+  if (cap > MATCH_TOL_MAX) cap = MATCH_TOL_MAX;
+
+  int32_t tol = (int32_t)((driftMs + segMs) * MATCH_TOL_FRAC);
+  if (tol > cap) tol = cap;
+  if (tol < MATCH_TOL_MIN) tol = MATCH_TOL_MIN;
+  return tol;
+}
+
+// look for a node we already have ahead of us near (x, y) = we closed a loop.
+// tolerance grows with how far we drove since we were sure where we are, but only up
+// to MATCH_TOL_MAX, otherwise on a dense track it merges 2 different crossings.
+// the node also has to fit what the sensors see now: every line we already drove
+// from it has to be seen again (1 miss allowed).
+// its exit facing us should be unexplored. if it doesnt have that exit at all the
+// branch was probably missed the first time, still ok but it has to be closer.
+// if its exit facing us is already connected to a node m that is between us and it,
+// we drove over m without seeing it: *via = m (else -1)
+static int findMatch(int prev, int h, int32_t x, int32_t y, uint32_t segMs, uint8_t sensed, int *via) {
 
   int back = opposite(h);
-  int32_t tol = (int32_t)((driftMs + segMs) * MATCH_TOL_FRAC);
-  if (tol < MATCH_TOL_MIN)
-    tol = MATCH_TOL_MIN;
+  int32_t tol = matchTol(segMs);
 
-  int best = -1;
-  int32_t bestDist = 0;
+  int best = -1, bestVia = -1;
+  int32_t bestScore = 0;
 
   for (int i = 0; i < nodeCount; i++) {
 
     node_t *n = &nodes[i];
     if (i == prev || n->circle) continue;
-    if (!(n->exits >> back & 1) || n->nbr[back] >= 0) continue;
 
-    // must be in front of the car, not behind it
+    // that side already connected: ok only if it goes back to a node we drove over
+    int m = -1;
+    if (n->nbr[back] >= 0) {
+      int32_t limit = (n->x - nodes[prev].x) * DX[h] + (n->y - nodes[prev].y) * DY[h];
+      m = n->nbr[back];
+      for (int k = 0; k < 4 && m >= 0 && m != prev && nodes[m].nbr[back] >= 0 &&
+                      onLineAhead(prev, h, m, limit, tol); k++)
+        m = nodes[m].nbr[back];
+      if (m < 0 || m == prev || nodes[m].nbr[back] >= 0 || nodes[m].circle || !onLineAhead(prev, h, m, limit, tol))
+        continue;
+    }
+
+    // has to be in front of us
     int32_t ahead = (n->x - nodes[prev].x) * DX[h] + (n->y - nodes[prev].y) * DY[h];
     if (ahead <= 0) continue;
 
     int32_t dx = abs(n->x - x);
     int32_t dy = abs(n->y - y);
-    if (dx > tol || dy > tol) continue;
+    bool hadExit = m >= 0 || (n->exits >> back & 1);
+    int32_t t = hadExit ? tol : tol / 2;
+    if (dx > t || dy > t) continue;
 
-    if (best < 0 || dx + dy < bestDist) {
+    // lines we already drove from this node, do we see them now?
+    int missed = 0;
+    for (int d = 0; d < 4; d++)
+      if (d != back && n->nbr[d] >= 0 && !(sensed >> d & 1))
+        missed++;
+    if (missed > 1) continue;
+
+    int32_t score = dx + dy + (hadExit ? 0 : tol) + missed * tol + (m >= 0 ? tol : 0);
+    if (best < 0 || score < bestScore) {
       best = i;
-      bestDist = dx + dy;
+      bestVia = m;
+      bestScore = score;
     }
   }
 
+  *via = bestVia;
   return best;
 }
 
-// leave the current node in absolute direction d
+// we just made node cur. if it sits on the middle of an edge we already have, the
+// car drove over this junction before without seeing it: cut that edge in two.
+static void splitEdge(int cur, int prev, int h) {
+
+  node_t *c = &nodes[cur];
+  int32_t tol = matchTol(0);
+
+  for (int a = 0; a < nodeCount; a++) {
+    for (int d = 0; d < 2; d++) {                  // N and E, so every edge once
+      int b = nodes[a].nbr[d];
+      if (b < 0 || a == cur || b == cur || a == prev || b == prev) continue;
+      if (d % 2 == h % 2) continue;                // we must cross it, not drive along it
+      if (!(c->exits >> d & 1) && !(c->exits >> opposite(d) & 1)) continue;
+
+      node_t *na = &nodes[a], *nb = &nodes[b];
+      int32_t off, along, lo, hi;
+      if (d == 0) { off = abs(c->x - na->x); along = c->y; lo = na->y; hi = nb->y; }
+      else        { off = abs(c->y - na->y); along = c->x; lo = na->x; hi = nb->x; }
+      if (lo > hi) { int32_t t2 = lo; lo = hi; hi = t2; }
+      if (off > tol || along <= lo + MATCH_TOL_MIN / 2 || along >= hi - MATCH_TOL_MIN / 2) continue;
+
+      // a -> cur -> b, split the length in the same ratio as the positions
+      uint32_t total = na->len[d];
+      int32_t da = abs(along - (d == 0 ? na->y : na->x));
+      uint32_t la = (uint32_t)((uint64_t)total * da / (hi - lo));
+      if (la == 0) la = 1;
+      if (la >= total) la = total - 1;
+      na->nbr[d] = -1;
+      nb->nbr[opposite(d)] = -1;
+      connect(a, d, cur, la);
+      connect(cur, d, b, total - la);
+      link_send("SPLIT node %d was missed between %d and %d", cur, a, b);
+      return;
+    }
+  }
+}
+
+// leave the node in direction d
 static char depart(int d, const char *why) {
 
   char move = REL_CH[(d - heading + 4) % 4];
@@ -194,6 +280,7 @@ static char depart(int d, const char *why) {
   link_send("NODE %d (%ld,%ld) exits=%s %s -> %c %s",
             curNode, (long)n->x, (long)n->y, ex, arriveHow, move, why);
 
+  arriveHeading = heading;
   heading = d;
 
   if (rawLen < MAZE_MAX_MOVES) {
@@ -204,7 +291,7 @@ static char depart(int d, const char *why) {
   return move;
 }
 
-// ---------- exploration ----------
+// exploring
 
 void maze_reset(void) {
   nodeCount = 0;
@@ -222,10 +309,10 @@ void maze_reset(void) {
   bestNodeCount = 0;
 }
 
-// a circle at the end of a new edge. The maze has only two circles (start and end):
-//   end not found yet: it is the start again if we are near it, otherwise it is the end
-//   end already found: whichever of the two is closer to where we think we are
-// returns 0 (start), goalNode, or -1 (the end, seen for the first time)
+// circle at the end of a new edge. theres only 2 circles (start + end)
+// if we havent found the end yet: near the start = start, else its the end
+// if we have: whichever one is closer
+// returns 0 (start), goalNode, or -1 (end, first time)
 static int matchCircle(int32_t x, int32_t y, uint32_t segMs) {
 
   int32_t toStart = abs(x - nodes[0].x) + abs(y - nodes[0].y);
@@ -246,7 +333,7 @@ void maze_arrive(uint8_t relExits, bool circle, uint32_t segMs) {
   int h = heading;
   int back = opposite(h);
 
-  // what the sensors saw, turned into absolute directions (+ the way we came in)
+  // sensor exits -> absolute directions (+ the way we came from)
   uint8_t absExits = 1 << back;
   if (!circle)
     for (int r = 0; r < 4; r++)
@@ -259,7 +346,7 @@ void maze_arrive(uint8_t relExits, bool circle, uint32_t segMs) {
 
   if (p->nbr[h] >= 0) {
 
-    // known edge: we know where we are, refine its length
+    // known edge so we know where we are, average the length
     cur = p->nbr[h];
     uint32_t len = (p->len[h] + segMs) / 2;
     p->len[h] = len;
@@ -272,11 +359,27 @@ void maze_arrive(uint8_t relExits, bool circle, uint32_t segMs) {
     int32_t x = p->x + DX[h] * (int32_t)segMs;
     int32_t y = p->y + DY[h] * (int32_t)segMs;
 
-    cur = circle ? matchCircle(x, y, segMs) : findMatch(prev, h, x, y, segMs);
+    // a dead end can only be reached one way, so it is always new
+    bool deadEnd = !circle && absExits == (1 << back);
+    int via = -1, over = -1;
+    cur = circle ? matchCircle(x, y, segMs)
+         : deadEnd ? -1 : findMatch(prev, h, x, y, segMs, absExits, &via);
+
+    if (cur >= 0 && via >= 0) {
+      // we drove over node via without seeing it, then the known edge via -> cur
+      uint32_t known = nodes[via].len[h];
+      connect(prev, h, via, segMs > known + 50 ? segMs - known : 50);
+      nodes[cur].exits |= absExits;
+      link_send("MISSED node %d on the way (drove over it)", via);
+      arriveHow = "loop";
+      driftMs = 0;
+      curNode = cur;
+      return;
+    }
 
     if (circle && cur == 0) {
-      // back in the START circle: we know exactly where we are again. The start has one
-      // line, so we came down it heading south (the solve run still leaves it northwards).
+      // back at the start, so we know where we are again. it only has one line
+      // so we came in heading south (solve still leaves going north)
       p->nbr[h] = 0;
       p->len[h] = segMs;
       curNode = 0;
@@ -298,13 +401,35 @@ void maze_arrive(uint8_t relExits, bool circle, uint32_t segMs) {
       }
       arriveHow = "new";
       driftMs += segMs;
+      nodes[cur].exits |= absExits;
+      if (!circle && !deadEnd)
+        splitEdge(cur, prev, h);
+
+      // a known junction between prev and here whose lines this way arent explored:
+      // we drove over it. go prev -> it -> here instead of prev -> here
+      int32_t tol = matchTol(segMs);
+      over = -1;
+      int32_t overAhead = 0;
+      for (int m = 0; m < nodeCount; m++) {
+        if (m == prev || m == cur || nodes[m].circle) continue;
+        if (nodes[m].nbr[back] >= 0 || nodes[m].nbr[h] >= 0) continue;
+        if (!onLineAhead(prev, h, m, (int32_t)segMs, tol)) continue;
+        int32_t a = (nodes[m].x - p->x) * DX[h] + (nodes[m].y - p->y) * DY[h];
+        if (over < 0 || a < overAhead) { over = m; overAhead = a; }
+      }
+      if (over >= 0) {
+        connect(prev, h, over, (uint32_t)overAhead);
+        connect(over, h, cur, segMs - (uint32_t)overAhead);
+        link_send("MISSED node %d on the way (drove over it)", over);
+      }
     }
 
-    connect(prev, h, cur, segMs);
+    if (over < 0)
+      connect(prev, h, cur, segMs);
   }
 
   if (!circle)
-    nodes[cur].exits |= absExits;     // a branch missed last time gets added now
+    nodes[cur].exits |= absExits;     // add any branch we missed last time
 
   if (circle && cur != 0 && goalNode < 0) {
     nodes[cur].circle = true;
@@ -322,7 +447,7 @@ char maze_next_move(void) {
 
   node_t *n = &nodes[curNode];
 
-  // 1. an unexplored branch right here: right, straight, left, back
+  // 1. unexplored branch here? order: right, straight, left, back
   static const int PREF[4] = { REL_R, REL_S, REL_L, REL_B };
   for (int k = 0; k < 4; k++) {
     int d = (heading + PREF[k]) % 4;
@@ -332,7 +457,7 @@ char maze_next_move(void) {
     }
   }
 
-  // 2. keep following the route we planned
+  // 2. keep going on the route we planned
   if (routeLen > 0 && route[routePos] == curNode && routePos + 1 < routeLen) {
     int next = route[++routePos];
     if (routePos == routeLen - 1)
@@ -343,7 +468,7 @@ char maze_next_move(void) {
   }
   routeLen = 0;
 
-  // 3. plan a route to the nearest node that still has an unexplored branch
+  // 3. go to the closest node that still has an unexplored branch
   uint32_t dist[MAZE_MAX_NODES];
   int16_t prev[MAZE_MAX_NODES];
   dijkstra(curNode, dist, prev);
@@ -383,11 +508,31 @@ void maze_force_move(char move) {
   depart(d, "forced");
 }
 
+void maze_turn_correct(int rel) {
+
+  int d = (arriveHeading + rel) % 4;
+  if (d == heading)
+    return;
+
+  node_t *n = &nodes[curNode];
+  if (n->nbr[heading] < 0)
+    n->exits &= ~(1 << heading);      // that branch wasnt real (we spun past where it should be)
+  n->exits |= 1 << d;
+
+  link_send("FIX node %d: turned %c not %c, no line %c",
+            curNode, REL_CH[rel], REL_CH[(heading - arriveHeading + 4) % 4], DIR_CH[heading]);
+
+  heading = d;
+  routeLen = 0;
+  if (rawLen > 0)
+    rawPath[rawLen - 1] = REL_CH[rel];
+}
+
 bool maze_goal_found(void) {
   return goalNode >= 0;
 }
 
-// ---------- shortest path ----------
+// shortest path
 
 bool maze_compute_best(void) {
 
@@ -413,33 +558,101 @@ bool maze_compute_best(void) {
     bestNodes[i] = tmp[k - 1 - i];
   bestNodeCount = k;
 
-  // one move per node between start and end
+  // one move per node from start to end
+  uint32_t sinceMove = 0;
   for (int i = 1; i < k - 1; i++) {
 
+    sinceMove += nodes[bestNodes[i - 1]].len[dirTo(bestNodes[i - 1], bestNodes[i])];
     int in = dirTo(bestNodes[i - 1], bestNodes[i]);
     int out = dirTo(bestNodes[i], bestNodes[i + 1]);
     int rel = (out - in + 4) % 4;
 
-    // a node with no side branch (only straight through) won't be detected while
-    // solving, so it must not use up a move
+    // straight-through nodes (no side branch) wont be seen when solving
+    // so they shouldnt take a move
     uint8_t e = nodes[bestNodes[i]].exits;
     if (rel == REL_S && e == ((1 << opposite(in)) | (1 << out)))
       continue;
 
-    if (bestLen < MAZE_MAX_MOVES)
+    if (bestLen < MAZE_MAX_MOVES) {
+      bestDist[bestLen] = sinceMove;
       bestPath[bestLen++] = REL_CH[rel];
+    }
+    sinceMove = 0;
   }
   bestPath[bestLen] = '\0';
+  if (k >= 2)
+    sinceMove += nodes[bestNodes[k - 2]].len[dirTo(bestNodes[k - 2], bestNodes[k - 1])];
+  bestDist[bestLen] = sinceMove;
 
   link_send("SHORTEST length=%lu ms through %d nodes", (unsigned long)dist[goalNode], k);
   return true;
+}
+
+// solving: the car found a junction (L/S/R = branches it sees), driven = ms since the
+// last move of the path. uses the distances from the map to catch junctions the
+// sensors missed or made up:
+//   - way too early for the next planned junction: not real, go straight
+//   - driven past the planned junction already and its move was S: we went over it
+//     without seeing it, thats fine, skip that step
+static char handRule(bool left, bool straight, bool right) {
+  if (right)    return 'R';
+  if (straight) return 'S';
+  if (left)     return 'L';
+  return 'B';
+}
+
+static bool canDo(char m, bool left, bool straight, bool right) {
+  return (m == 'L' && left) || (m == 'S' && straight) || (m == 'R' && right);
+}
+
+char maze_solve_move(int *step, bool left, bool straight, bool right, uint32_t driven) {
+
+  // planned S junctions we already drove past without seeing them
+  // (an old saved path has no distances, then this is all skipped)
+  while (*step < bestLen - 1 && bestPath[*step] == 'S' && bestDist[*step] > 0 &&
+         driven > bestDist[*step] + bestDist[*step + 1] / 2) {
+    driven -= bestDist[*step];
+    (*step)++;
+    link_send("STEP %d/%d S (drove over it)", *step, bestLen);
+  }
+
+  if (*step >= bestLen) {
+    char m = handRule(left, straight, right);
+    link_send("WARN path used up before the end, taking %c", m);
+    return m;
+  }
+
+  char planned = bestPath[*step];
+  bool tooEarly = driven < bestDist[*step] / 2;
+
+  if (tooEarly && straight) {
+    link_send("WARN junction too early (%lu of %lu ms), going straight",
+              (unsigned long)driven, (unsigned long)bestDist[*step]);
+    return 'S';
+  }
+
+  if (canDo(planned, left, straight, right)) {
+    (*step)++;
+    link_send("STEP %d/%d %c", *step, bestLen, planned);
+    return planned;
+  }
+
+  if (straight) {
+    link_send("WARN unexpected node L%d S%d R%d, going straight", left, straight, right);
+    return 'S';
+  }
+
+  char m = handRule(left, straight, right);
+  (*step)++;
+  link_send("WARN planned %c not possible, taking %c", planned, m);
+  return m;
 }
 
 const char *maze_best(void) { return bestPath; }
 int maze_best_len(void)     { return bestLen; }
 const char *maze_raw(void)  { return rawPath; }
 
-// ---------- map to the PC ----------
+// send the map to the pc
 
 void maze_send_map(void) {
 
@@ -460,7 +673,7 @@ void maze_send_map(void) {
       if (nodes[i].nbr[d] > i)
         link_send_wait("MAP E %d %d %lu", i, nodes[i].nbr[d], (unsigned long)nodes[i].len[d]);
 
-  // shortest path as node ids, a few per line
+  // path as node ids, a few per line
   char line[LINK_MSG_LEN];
   int pos = 0;
   for (int i = 0; i < bestNodeCount; i++) {
@@ -476,7 +689,7 @@ void maze_send_map(void) {
   link_send_wait("MAP END");
 }
 
-// ---------- flash ----------
+// flash (nvs)
 
 bool maze_save(void) {
 
@@ -486,6 +699,7 @@ bool maze_save(void) {
 
   bool ok = nvs_set_str(h, "raw", rawPath) == ESP_OK &&
             nvs_set_str(h, "best", bestPath) == ESP_OK &&
+            nvs_set_blob(h, "bestd", bestDist, sizeof(uint32_t) * (bestLen + 1)) == ESP_OK &&
             nvs_commit(h) == ESP_OK;
 
   nvs_close(h);
@@ -517,6 +731,11 @@ bool maze_load(void) {
   len = sizeof(bestPath);
   bool ok = nvs_get_str(h, "best", bestPath, &len) == ESP_OK;
   bestLen = ok ? strlen(bestPath) : 0;
+
+  // distances (saved since v1.17), without them the solve just ignores distance
+  len = sizeof(bestDist);
+  if (nvs_get_blob(h, "bestd", bestDist, &len) != ESP_OK || len != sizeof(uint32_t) * (bestLen + 1))
+    memset(bestDist, 0, sizeof(bestDist));
 
   nvs_close(h);
   return ok && bestLen > 0;

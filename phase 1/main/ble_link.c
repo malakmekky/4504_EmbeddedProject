@@ -1,13 +1,8 @@
 /*
- * ble_link.c - NimBLE GATT server.
- *
- * Tasks (both on core 0, the robot runs alone on core 1):
- *   nimble host task : BLE stack, calls gatt_access() when the PC writes a command
- *   ble_tx task      : takes status lines from txQueue and sends them as notifications
- *
- * Commands go to the robot through cmdQueue, status lines come back through txQueue,
- * so the robot task never waits on the radio.
- */
+ble_link.c
+bluetooth (NimBLE) - the pc app sends commands, we send back status lines
+everything ble runs on core 0 so the robot task on core 1 never has to wait for it
+*/
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -28,7 +23,7 @@
 #include "config.h"
 #include "ble_link.h"
 
-// UUIDs are written least significant byte first
+// uuids are backwards (lsb first)
 static const ble_uuid128_t SVC_UUID = BLE_UUID128_INIT(
   0x21, 0x3f, 0x4e, 0x5d, 0x6c, 0x2b, 0x10, 0x9f, 0x8e, 0x4d, 0x2b, 0x3c, 0x01, 0x00, 0x1e, 0x7a);
 static const ble_uuid128_t CMD_UUID = BLE_UUID128_INIT(
@@ -51,11 +46,11 @@ static char lastMsg[LINK_MSG_LEN] = "READY";
 
 static void advertise(void);
 
-// ---------- commands from the PC ----------
+// commands from the pc
 
 static void handleCommandText(char *s) {
 
-  // trim + uppercase
+  // remove spaces + make uppercase
   while (*s && isspace((unsigned char)*s)) s++;
   char *end = s + strlen(s);
   while (end > s && isspace((unsigned char)end[-1])) *--end = '\0';
@@ -127,7 +122,7 @@ static const struct ble_gatt_svc_def gattServices[] = {
   { 0 }
 };
 
-// ---------- connection handling ----------
+// connect / disconnect
 
 static int gap_event(struct ble_gap_event *event, void *arg) {
 
@@ -154,7 +149,7 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
       if (event->subscribe.attr_handle == statusHandle) {
         notifyOn = event->subscribe.cur_notify;
         if (notifyOn) {
-          // PC just started listening, tell it where we are
+          // app subscribed, send the current state
           robot_cmd_t cmd = CMD_STATUS;
           xQueueSend(cmdQueue, &cmd, 0);
         }
@@ -206,7 +201,7 @@ static void host_task(void *arg) {
   nimble_port_freertos_deinit();
 }
 
-// ---------- sending status lines ----------
+// sending status lines
 
 static void tx_task(void *arg) {
 
@@ -223,7 +218,7 @@ static void tx_task(void *arg) {
     size_t len = strnlen(msg, LINK_MSG_LEN - 1);
     msg[len++] = '\n';
 
-    // a notification carries at most MTU - 3 bytes
+    // max size of one notification is MTU - 3
     uint16_t mtu = ble_att_mtu(connHandle);
     size_t chunk = mtu > 23 ? mtu - 3 : 20;
 
@@ -239,14 +234,14 @@ static void tx_task(void *arg) {
         off += n;
         tries = 0;
       } else {
-        tries++;                       // stack buffers full, wait a bit and retry
+        tries++;                       // buffers full, wait and try again
         vTaskDelay(pdMS_TO_TICKS(5));
       }
     }
   }
 }
 
-// ---------- public ----------
+// public functions
 
 static void vsend(TickType_t wait, const char *fmt, va_list args) {
 
@@ -263,7 +258,7 @@ static void vsend(TickType_t wait, const char *fmt, va_list args) {
 void link_send(const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
-  vsend(0, fmt, args);                 // never block the robot, drop if full
+  vsend(0, fmt, args);                 // dont block the robot task, just drop it if the queue is full
   va_end(args);
 }
 

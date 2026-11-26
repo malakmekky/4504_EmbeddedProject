@@ -1,6 +1,7 @@
 /*
- * sensors.c - reads the 5 sensor outputs (LOW = black).
- */
+sensors.c
+reads the 5 IR sensors (LOW = black)
+*/
 #include "driver/gpio.h"
 
 #include "config.h"
@@ -16,7 +17,7 @@ void sensors_init(void) {
   for (int i = 0; i < 5; i++)
     mask |= (1ULL << sensorPins[i]);
 
-  // the sensor board drives the pins, and 34/35 have no internal pulls anyway
+  // no pullups needed, the board drives the pins (34/35 dont have pullups anyway)
   gpio_config_t in = {
     .pin_bit_mask = mask,
     .mode = GPIO_MODE_INPUT,

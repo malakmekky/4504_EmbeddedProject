@@ -1,18 +1,19 @@
 /*
- * motors.h - L298N driver (two PWM enables + four direction pins).
- */
+motors.h
+L298N motor driver
+*/
 #pragma once
 
 void motors_init(void);
 
-// signed speeds, -255..255 (negative = backwards)
+// -255..255, negative = backwards
 void drive(int left, int right);
 
-// cut PWM, wheels coast
+// pwm off, wheels just roll
 void stopCar(void);
 
-// short both motors for BRAKE_TIME so the car stops fast
+// brake for BRAKE_TIME so it stops quicker
 void brakeCar(void);
 
-// spin on the spot, dir 1 = right (clockwise), -1 = left
+// spin in place, 1 = right, -1 = left
 void spin(int dir, int speed);

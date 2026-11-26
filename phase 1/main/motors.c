@@ -1,6 +1,7 @@
 /*
- * motors.c - L298N driver using LEDC PWM (8 bit, so speeds stay 0-255 like analogWrite).
- */
+motors.c
+L298N with LEDC pwm, 8 bit so speed is 0-255 like analogWrite on the arduino
+*/
 #include <stdlib.h>
 #include "driver/gpio.h"
 #include "driver/ledc.h"

@@ -1,6 +1,7 @@
 /*
- * util.h - small Arduino-style helpers so the logic reads like phase 0.
- */
+util.h
+arduino style helpers (millis, delay...) so the code looks like phase 0
+*/
 #pragma once
 
 #include <stdint.h>
@@ -12,7 +13,7 @@ static inline uint32_t millis(void) {
   return (uint32_t)(esp_timer_get_time() / 1000ULL);
 }
 
-// needs CONFIG_FREERTOS_HZ=1000 (sdkconfig.defaults) for 1 ms resolution
+// needs FREERTOS_HZ=1000 in sdkconfig or it's 10 ms steps
 static inline void delay_ms(uint32_t ms) {
   vTaskDelay(pdMS_TO_TICKS(ms));
 }

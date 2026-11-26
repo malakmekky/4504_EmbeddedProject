@@ -1,7 +1,7 @@
 /*
- * sensors.h - 5 channel digital line sensor (HW-871 / TCRT5000).
- * A reading is a 5 bit value, bit 0 = leftmost sensor, 1 = black.
- */
+sensors.h
+5 IR sensors (HW-871), reading is 5 bits, bit 0 = leftmost, 1 = black
+*/
 #pragma once
 
 #include <stdbool.h>
@@ -15,15 +15,15 @@ void sensors_init(void);
 
 uint8_t readLine(void);
 
-// both left sensors black
+// 2 left sensors on black
 bool leftBranch(uint8_t s);
 
-// both right sensors black
+// 2 right sensors on black
 bool rightBranch(uint8_t s);
 
-// line centered under the car (one of the "normal" patterns)
+// line is under the middle (normal following)
 bool normalLine(uint8_t s);
 
-// position of the line, -2 (far left) .. +2 (far right)
-// returns false if no sensor sees black
+// where the line is, -2 (left) to +2 (right)
+// false if nothing is black
 bool lineError(uint8_t s, float *error);

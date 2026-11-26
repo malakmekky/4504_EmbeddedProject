@@ -1,21 +1,11 @@
 /*
- * robot.c - finite state machine for training (mapping the maze) and solving it.
- *
- *   IDLE ──TRAIN/SOLVE──> LEAVE_START ──line found──> FOLLOW
- *   FOLLOW ──branch seen──> NODE ──L/R──> TURN ──────> FOLLOW
- *                             ├──S─────────────────> FOLLOW
- *                             ├──B──> UTURN ───────> FOLLOW
- *                             ├──circle──> EXIT_CIRCLE ──> UTURN   (training: back out of start/end)
- *                             └──done / end reached──> FINISHED ──> IDLE
- *   FOLLOW ──line ended (small error)──> UTURN       (dead end)
- *   FOLLOW ──line lost (big error)─────> RECOVER ──> FOLLOW
- *   TURN / UTURN failed ───────────────> RECOVER
- *   any state ──STOP──> IDLE
- *
- * TRAIN: at every node the map in maze.c decides where to go (depth-first
- *        exploration) until every branch is explored, then computes the shortest path.
- * SOLVE: replays the shortest path, one move per node, and stops at the end circle.
- */
+robot.c
+state machine for the car
+TRAIN: drives around and maps the maze (maze.c picks where to go at every node)
+SOLVE: runs the shortest path we saved, one move per node
+states: IDLE -> LEAVE_START -> FOLLOW -> NODE -> TURN/UTURN -> FOLLOW ...
+line lost -> RECOVER, STOP from the app -> IDLE
+*/
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -50,10 +40,10 @@ static const char *STATE_NAMES[] = {
 
 typedef enum { MODE_TRAIN, MODE_SOLVE } run_mode_t;
 
-// ---------- state ----------
+// state
 
 static robot_state_t state = ST_IDLE;
-static bool stateFirst = true;         // true on the first pass through a new state
+static bool stateFirst = true;         // first loop in a new state
 static run_mode_t mode = MODE_TRAIN;
 
 static bool readyForNode = false;
@@ -66,35 +56,40 @@ static uint32_t runStartTime = 0;
 static int lastTurnDirection = 1;
 static float lastError = 0;
 
-// distance since the last node = time spent actually driving along the line
+// distance = time we were actually driving on the line
 static uint32_t segMs = 0;
 static uint32_t lastDriveTick = 0;
 
-static uint8_t nodeFirstReading = 0;   // reading that triggered NODE
-static int turnDir = 1;                // TURN / UTURN: 1 right, -1 left
-static int turnSkip = 0;               // UTURN: lines to pass before stopping
-static bool uturnFromDeadEnd = false;  // UTURN: was it a dead end (or a missed corner)?
+static uint8_t nodeFirstReading = 0;   // reading that got us into NODE
+static int turnDir = 1;                // 1 = right, -1 = left
+static int turnSkip = 0;               // how many lines to skip in a uturn
+static bool uturnFromDeadEnd = false;  // dead end or missed corner
 
-static int solveStep = 0;              // solving: index into the best path
+static int solveStep = 0;              // which step of the path we're on
 static uint32_t avgTurn90 = TURN90_GUESS_MS;
+static int turnsLearned = 0;           // 90 deg turns timed so far (avgTurn90 is a guess before that)
+static uint32_t solveDriven = 0;       // solving: ms driven since the last step of the path
+static bool afterRecover = false;      // just found the line again after losing it
+static uint32_t allBlackSince = 0;     // driving over all black since when (0 = not)
+static bool circleSure = false;        // all black long enough while driving = a circle
 
-// PID
+// pid
 static float integral = 0;
 static float prevError = 0;
 static float iTerm = 0, dTerm = 0;
 static uint32_t lastPidTime = 0;
 
-// RECOVER
+// recover
 static bool driftLoss = false;
 static bool waitingRetry = false;
 static uint32_t searchStart = 0, centerStart = 0, failedAt = 0;
 static int searchTries = 0;
 
-// EXIT_CIRCLE
+// exit circle
 static bool backOnLine = false;
 static uint32_t phaseStart = 0;
 
-// ---------- helpers ----------
+// helpers
 
 static void enter(robot_state_t next) {
 
@@ -104,7 +99,7 @@ static void enter(robot_state_t next) {
   state = next;
   stateFirst = true;
 
-  // NODE/TURN/FOLLOW happen at every intersection and have their own messages
+  // these happen at every node and already print their own stuff
   if (next != ST_FOLLOW && next != ST_NODE && next != ST_TURN)
     link_send("STATE %s", STATE_NAMES[next]);
 }
@@ -117,16 +112,19 @@ static void pidReset(void) {
   lastPidTime = millis();
 }
 
-// called while driving along the line: adds the time to the current segment
+// adds driving time to the current segment
 static void countDriving(void) {
   uint32_t now = millis();
-  if (now - lastDriveTick < 20)        // ignore gaps (stops, searches)
+  if (now - lastDriveTick < 20)        // skip gaps (stopped / searching)
     segMs += now - lastDriveTick;
   lastDriveTick = now;
 }
 
 static void afterManeuver(void) {
+  allBlackSince = 0;
+  circleSure = false;
   readyForNode = false;
+  afterRecover = false;
   lastNodeTime = millis();
   lineLostTime = 0;
   lastError = 0;
@@ -135,11 +133,13 @@ static void afterManeuver(void) {
   pidReset();
 }
 
-// spin until the center sensor sits on a line, passing `skip` lines first
-// (phase 0 turn90, extended so a U-turn at an intersection doesn't stop on a side branch)
-static bool spinToLine(int dir, int skip, uint32_t maxTime, uint32_t *elapsed) {
+// spin until the center sensor is on a line, skipping `skip` lines first
+// (turn90 from phase 0, plus skipping so a uturn doesnt stop on a side branch)
+static bool spinLinePassed = false;     // last spinToLine went over a line without stopping on it
 
-  bool onLine = readLine() & CENTER_MASK;   // starting on the old line?
+static bool spinToLineAt(int dir, int skip, uint32_t maxTime, uint32_t *elapsed, int speed) {
+
+  bool onLine = readLine() & CENTER_MASK;   // are we still on the old line?
   bool leftOldLine = !onLine;
   uint32_t whiteSince = 0;
   int lines = 0;
@@ -147,14 +147,15 @@ static bool spinToLine(int dir, int skip, uint32_t maxTime, uint32_t *elapsed) {
   stopCar();
   delay_ms(60);
 
-  // small push to start the spin
+  // kick to get it spinning
   spin(dir, KICK_SPEED);
   delay_ms(KICK_TIME);
 
-  spin(dir, TURN_SPEED);
+  spin(dir, speed);
 
   uint32_t start = millis();
   uint32_t stableTime = 0;
+  spinLinePassed = false;
 
   while (millis() - start < maxTime) {
 
@@ -175,10 +176,11 @@ static bool spinToLine(int dir, int skip, uint32_t maxTime, uint32_t *elapsed) {
       continue;
     }
 
-    // center on black: a new line if we were off a line long enough,
-    // otherwise just a flicker on the same line, so restart the stable timer (phase 0 behaviour)
+        // center on black: if we were off the line long enough its a new line,
+        // otherwise its just flicker, restart the timer (same as phase 0)
     if (!onLine && leftOldLine && now - whiteSince >= LINE_GAP_MS) {
       lines++;
+      spinLinePassed = true;
       stableTime = now;
     } else if (stableTime == 0) {
       stableTime = now;
@@ -203,22 +205,32 @@ static bool spinToLine(int dir, int skip, uint32_t maxTime, uint32_t *elapsed) {
   return false;
 }
 
-static bool moveAvailable(char m, bool left, bool straight, bool right) {
-  return (m == 'L' && left) || (m == 'S' && straight) || (m == 'R' && right) || m == 'B';
+static bool spinToLine(int dir, int skip, uint32_t maxTime, uint32_t *elapsed) {
+  return spinToLineAt(dir, skip, maxTime, elapsed, TURN_SPEED);
 }
 
-// right-hand rule, only used when solving goes off-plan
-static char handRule(bool left, bool straight, bool right) {
-  if (right)    return 'R';
-  if (straight) return 'S';
-  if (left)     return 'L';
-  return 'B';
+// a turn didnt find its line. instead of a full 360 search (which stops on whatever
+// line comes first, so the map thinks we're on a line we're not), go back to where
+// the turn should have ended:
+//   - it never got to a line: it was just slow, keep spinning the same way
+//   - it went over a line without stopping on it: spun past it, come back slowly
+//     the other way, the first line we hit is the one we wanted
+// the car hasnt moved off the junction, so the map is still right
+static bool retryTurn(int dir, uint32_t *elapsed) {
+  bool passed = spinLinePassed;
+  link_send("TURN missed the line (%s), %s", passed ? "spun past it" : "never reached it",
+            passed ? "going back slowly" : "keep turning");
+  if (passed)
+    return spinToLineAt(-dir, 0, MAX_TURN_TIME, elapsed, SEARCH_SPEED);
+  return spinToLineAt(dir, 0, MAX_TURN_TIME, elapsed, TURN_SPEED);
 }
 
 static void startRun(run_mode_t m) {
 
   mode = m;
   solveStep = 0;
+  solveDriven = 0;
+  afterRecover = false;
   searchTries = 0;
   turnCompleted = false;
   lastTurnDirection = 1;
@@ -237,8 +249,8 @@ static void startRun(run_mode_t m) {
   enter(ST_LEAVE_START);
 }
 
-// why the ESP32 last restarted (sent with every STATUS, since the READY message at boot
-// goes out before the PC has reconnected)
+// why the esp restarted last (sent with STATUS bc the app usually
+// isnt connected yet when it boots)
 static const char *resetReason(void) {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON:  return "power-on";
@@ -302,7 +314,7 @@ static void handleCommands(void) {
   }
 }
 
-// ---------- line following (PID) ----------
+// line following (pid)
 
 static void followLine(uint8_t s) {
 
@@ -317,12 +329,12 @@ static void followLine(uint8_t s) {
   else if (error > 0.3f)
     lastTurnDirection = 1;
 
-  // I and D at a fixed rate, P every pass (same response as phase 0 when KI = KD = 0)
+  // P every loop, I and D at a fixed rate (KI = KD = 0 so its the same as phase 0)
   uint32_t now = millis();
   if (now - lastPidTime >= PID_PERIOD_MS) {
 
     float dt = (now - lastPidTime) / 1000.0f;
-    if (dt > 0.1f) dt = PID_PERIOD_MS / 1000.0f;   // after a pause, don't spike
+    if (dt > 0.1f) dt = PID_PERIOD_MS / 1000.0f;   // dont spike after a pause
 
     integral += error * dt;
     if (integral > INTEGRAL_LIMIT) integral = INTEGRAL_LIMIT;
@@ -350,7 +362,7 @@ static void followLine(uint8_t s) {
   countDriving();
 }
 
-// ---------- states ----------
+// states
 
 static void stIdle(void) {
   if (stateFirst) {
@@ -359,13 +371,13 @@ static void stIdle(void) {
   }
 }
 
-// drive straight out of the start circle until a normal line is under the car
+// drive straight out of the start circle until we see a normal line
 static void stLeaveStart(void) {
 
   uint8_t s = readLine();
 
-  // out of the circle and some line under the car (doesn't have to be centered,
-  // the line follower will center it)
+  // out of the circle and theres a line under us
+  // (doesnt need to be centered, pid fixes that)
   if (s != 0 && s != ALL_BLACK && !leftBranch(s) && !rightBranch(s)) {
     readyForNode = normalLine(s);
     lastNodeTime = millis();
@@ -388,12 +400,12 @@ static void stFollow(void) {
 
   uint8_t s = readLine();
 
-  // no black under the car
+  // lost the line
   if (s == 0) {
 
     stopCar();
 
-    // ignore it right after a turn
+    // ignore right after a turn
     if (turnCompleted && millis() - lastTurnTime < TURN_PROTECTION_TIME) {
       lineLostTime = 0;
       return;
@@ -408,9 +420,9 @@ static void stFollow(void) {
       readyForNode = false;
 
       if (fabsf(lastError) >= DRIFT_ERR) {
-        enter(ST_RECOVER);             // slid off the side of the line
+        enter(ST_RECOVER);             // drifted off the side
       } else {
-        turnDir = lastTurnDirection;   // line ended in front of us
+        turnDir = lastTurnDirection;   // line ended = dead end
         turnSkip = 0;
         uturnFromDeadEnd = true;
         enter(ST_UTURN);
@@ -421,9 +433,38 @@ static void stFollow(void) {
 
   lineLostTime = 0;
 
-  // normal line seen, so we are ready for the next intersection
-  if (normalLine(s))
+  // all black for a while while driving = we're in a circle. this works even when
+  // node checks are paused (right after a turn, the end circle is often just after
+  // the last corner and the car drove straight through it). a crossing line is
+  // only under the bar for a moment
+  if (s == ALL_BLACK) {
+    if (allBlackSince == 0)
+      allBlackSince = millis();
+    else if (millis() - allBlackSince >= CIRCLE_DRIVE_TIME) {
+      allBlackSince = 0;
+      circleSure = true;
+      nodeFirstReading = s;
+      enter(ST_NODE);
+      return;
+    }
+  } else {
+    allBlackSince = 0;
+  }
+
+  // normal line again, ready for the next node
+  if (normalLine(s)) {
     readyForNode = true;
+    afterRecover = false;
+  }
+
+  // found the line again right on a crossing (both sides black): thats a junction,
+  // dont drive over it just because we havent seen a normal line yet
+  if (!readyForNode && afterRecover && leftBranch(s) && rightBranch(s)) {
+    afterRecover = false;
+    nodeFirstReading = s;
+    enter(ST_NODE);
+    return;
+  }
 
   if (readyForNode &&
       millis() - lastNodeTime > COOLDOWN_TIME &&
@@ -436,101 +477,114 @@ static void stFollow(void) {
   followLine(s);
 }
 
-// solving: pick the next move of the best path at this node
+// solving: next move from the saved path (maze.c also checks the distances so a missed
+// or fake junction doesnt throw the whole path off)
 static char solveMove(bool left, bool straight, bool right) {
-
-  int total = maze_best_len();
-
-  if (solveStep >= total) {
-    char m = handRule(left, straight, right);
-    link_send("WARN path used up before the end, taking %c", m);
-    return m;
-  }
-
-  char planned = maze_best()[solveStep];
-
-  if (moveAvailable(planned, left, straight, right)) {
-    solveStep++;
-    link_send("STEP %d/%d %c", solveStep, total, planned);
-    return planned;
-  }
-
-  if (straight) {
-    // probably a false intersection, don't use up a step
-    link_send("WARN unexpected node L%d S%d R%d, going straight", left, straight, right);
-    return 'S';
-  }
-
-  char m = handRule(left, straight, right);
-  solveStep++;
-  link_send("WARN planned %c not possible, taking %c", planned, m);
+  int before = solveStep;
+  uint32_t driven = solveDriven + segMs;
+  char m = maze_solve_move(&solveStep, left, straight, right, driven);
+  solveDriven = (solveStep != before) ? 0 : driven;
   return m;
 }
 
-// look at the intersection, then let the map (training) or the best path (solving) decide
+// check the intersection then decide (map when training, saved path when solving)
 static void stNode(void) {
 
   stateFirst = false;
 
-  // read again to make sure it is real
+  // where the line was just before we saw the "branch" (for the drift check below)
+  float errBefore = lastError;
+
+  // read again to make sure
   uint8_t first = nodeFirstReading;
   delay_ms(NODE_CONFIRM_TIME);
   uint8_t again = readLine();
 
   bool left = leftBranch(first) && leftBranch(again);
   bool right = rightBranch(first) && rightBranch(again);
-
-  if (!left && !right) {
-    enter(ST_FOLLOW);                  // noise
-    return;
-  }
-
-  // move forward slowly and collect every branch
-  drive(SCAN_SPEED, SCAN_SPEED);
-  uint32_t scanStart = millis();
-
-  while (millis() - scanStart < NODE_TIME) {
-
-    if (link_stop_requested())
-      return;
-
-    uint8_t r = readLine();
-    if (leftBranch(r)) left = true;
-    if (rightBranch(r)) right = true;
-  }
-
-  // move a bit more so the wheels are in the middle of the intersection
-  delay_ms(PIVOT_CREEP_TIME);
-  uint8_t after = readLine();
-
-  // still all black: either a 20 cm circle or we haven't cleared the cross line yet
   bool circle = false;
-  if (after == ALL_BLACK) {
-    delay_ms(END_CONFIRM_TIME);
+  uint8_t after = again;
+
+  if (circleSure) {
+    // we already drove over all black for a while: its a circle, dont creep further
+    circleSure = false;
+    circle = true;
+    left = right = false;
+    after = ALL_BLACK;
+
+  } else {
+
+    if (!left && !right) {
+      enter(ST_FOLLOW);                // just noise
+      return;
+    }
+
+    // creep forward and see which branches there are
+    drive(SCAN_SPEED, SCAN_SPEED);
+    uint32_t scanStart = millis();
+
+    while (millis() - scanStart < NODE_TIME) {
+
+      if (link_stop_requested())
+        return;
+
+      uint8_t r = readLine();
+      if (leftBranch(r)) left = true;
+      if (rightBranch(r)) right = true;
+    }
+
+    // a bit more so the wheels are in the middle of the intersection
+    delay_ms(PIVOT_CREEP_TIME);
     after = readLine();
-    circle = (after == ALL_BLACK);
+
+    // still all black = circle, or we havent passed the cross line yet. keep creeping
+    // and count: a circle stays (nearly) all black, a crossing line is gone by now.
+    // (a single reading missed the end circle when the car came in at an angle
+    // and one side of the bar was already out of the circle)
+    if (after == ALL_BLACK) {
+      int samples = 0, black = 0;
+      uint32_t confirmStart = millis();
+      while (millis() - confirmStart < END_CONFIRM_TIME) {
+        uint8_t r = readLine();
+        int n = 0;
+        for (int i = 0; i < 5; i++) n += r >> i & 1;
+        samples++;
+        if (n >= 4) black++;
+        after = r;
+        delay_ms(2);
+      }
+      circle = samples > 0 && black * 10 >= samples * 7;   // 70% of readings
+      if (circle) after = ALL_BLACK;
+    }
   }
 
   brakeCar();
 
-  // Not a real intersection, just the car drifting: past a real 90 degree branch the line
-  // is centered (it goes on) or gone (T / corner). If it is still off to the side the
-  // "branch" was on, the line simply slid under the side sensors. Don't record a node.
+  // not an intersection, the car just drifted. a real branch is extra black NEXT TO
+  // the line, so the center sensor is still black when we see it. when the car
+  // drifts, the line itself slides to the side and the center goes white. so:
+  // center white when we saw it + line still off to that side after = drift.
+  // (v1.17 only checked "after" and threw away real corners: past a corner the tape
+  // is still under the side sensors)
   float afterErr = 0;
   bool lineAfter = !circle && lineError(after, &afterErr);
-  bool drifted = lineAfter &&
+  bool centerWhite = !(first & CENTER_MASK) && !(again & CENTER_MASK);
+  bool drifted = lineAfter && centerWhite &&
                  ((left && !right && afterErr <= -NODE_DRIFT_ERR) ||
                   (right && !left && afterErr >= NODE_DRIFT_ERR));
+  (void)errBefore;
   if (drifted) {
-    link_send("SKIP drift, not an intersection");
-    readyForNode = false;              // wait for a centered line before the next node
+    link_send("SKIP drift, not an intersection (sensors %c%c%c%c%c then %c%c%c%c%c)",
+              '0' + (first & 1), '0' + (first >> 1 & 1), '0' + (first >> 2 & 1), '0' + (first >> 3 & 1), '0' + (first >> 4 & 1),
+              '0' + (after & 1), '0' + (after >> 1 & 1), '0' + (after >> 2 & 1), '0' + (after >> 3 & 1), '0' + (after >> 4 & 1));
+    readyForNode = false;              // wait for a centered line first
     lastNodeTime = millis();
     pidReset();
-    enter(ST_FOLLOW);                  // keep segMs: the distance to the next node continues
+    enter(ST_FOLLOW);                  // keep segMs, same segment
     return;
   }
 
-  // the sensors are past the cross line now: black in the middle = the line goes on
+  // past the cross line, black in the middle = line continues
   bool straight = !circle && (after & MIDDLE_MASK) != 0;
   char move;
 
@@ -551,8 +605,8 @@ static void stNode(void) {
 
     maze_arrive(rel, circle, segMs);
 
-    // safety net: once the end is known, don't explore forever (e.g. after a failed turn
-    // the map can keep thinking it is somewhere new)
+    // once we found the end dont explore forever
+    // (after a bad turn the map can think everything is new)
     if (maze_goal_found() && millis() - runStartTime > TRAIN_MAX_TIME) {
       link_send("WARN training time limit reached, using the map built so far");
       move = 'D';
@@ -565,7 +619,7 @@ static void stNode(void) {
       return;
     }
 
-    if (circle) {                      // start or end circle: back out, then turn around
+    if (circle) {                      // start/end circle: back out then turn around
       afterManeuver();
       enter(ST_EXIT_CIRCLE);
       return;
@@ -578,7 +632,7 @@ static void stNode(void) {
     enter(ST_FOLLOW);
 
   } else if (move == 'B') {
-    // spin the way with no branch in the way, or pass one branch
+    // spin to the side with no branch, or skip one
     if (!right)     { turnDir = 1;  turnSkip = 0; }
     else if (!left) { turnDir = -1; turnSkip = 0; }
     else            { turnDir = 1;  turnSkip = 1; }
@@ -597,9 +651,34 @@ static void stTurn(void) {
   stateFirst = false;
   uint32_t elapsed = 0;
 
-  if (spinToLine(turnDir, 0, MAX_TURN_TIME, &elapsed)) {
-    // learn how long a 90 degree spin takes (used to tell corners from dead ends)
-    avgTurn90 = (avgTurn90 * 3 + elapsed) / 4;
+  bool ok = spinToLine(turnDir, 0, MAX_TURN_TIME, &elapsed);
+  bool retried = false;
+  if (!ok && !link_stop_requested()) {
+    ok = retryTurn(turnDir, &elapsed);
+    retried = true;
+  }
+
+  if (ok) {
+
+    // how many 90s did we really spin? more than 1 = there was no line where we
+    // wanted to go (fake branch, e.g. tape sticking out at a corner) and we stopped on
+    // the next line round. tell the map, otherwise it thinks we're on the wrong line
+    // only a clear 180 counts (2-3x a 90). turn times jump around when the motors are
+    // weak, so anything else we trust the plan
+    int quarters = 1;
+    if (!retried && turnsLearned >= 2 && elapsed > avgTurn90 * 2 && elapsed < avgTurn90 * 3)
+      quarters = 2;
+
+    if (!retried && quarters == 1 && elapsed < avgTurn90 * 2) {
+      // save how long a 90 deg turn takes (to tell corners from dead ends)
+      // the first real turn replaces the guess straight away
+      avgTurn90 = turnsLearned == 0 ? elapsed : (avgTurn90 * 3 + elapsed) / 4;
+      turnsLearned++;
+    } else if (quarters == 2 && mode == MODE_TRAIN) {
+      link_send("TURN took %lu ms, a 90 is ~%lu ms", (unsigned long)elapsed, (unsigned long)avgTurn90);
+      maze_turn_correct(turnDir > 0 ? quarters : 4 - quarters);
+    }
+
     afterManeuver();
     enter(ST_FOLLOW);
   } else if (!link_stop_requested()) {
@@ -612,10 +691,16 @@ static void stTurn(void) {
 static void stUturn(void) {
 
   stateFirst = false;
-  uint32_t seg = segMs;                // distance to this dead end
+  uint32_t seg = segMs;                // distance to the dead end
   uint32_t elapsed = 0;
 
-  if (!spinToLine(turnDir, turnSkip, UTURN_MAX_TIME, &elapsed)) {
+  bool ok = spinToLine(turnDir, turnSkip, UTURN_MAX_TIME, &elapsed);
+  if (!ok && !link_stop_requested() && turnSkip == 0) {
+    ok = retryTurn(turnDir, &elapsed);
+    elapsed = avgTurn90 * 2;           // it did turn round, dont read it as a corner
+  }
+
+  if (!ok) {
     if (!link_stop_requested()) {
       link_send("WARN u-turn failed");
       lastError = 0;
@@ -631,7 +716,7 @@ static void stUturn(void) {
     return;
   }
 
-  // a short spin means we overshot a corner and just turned into it
+  // short spin = we missed a corner and just turned into it
   bool corner = elapsed < avgTurn90 * CORNER_RATIO;
   char move = corner ? (turnDir > 0 ? 'R' : 'L') : 'B';
 
@@ -641,16 +726,17 @@ static void stUturn(void) {
       maze_arrive(1 << (turnDir > 0 ? REL_R : REL_L), false, seg);
       maze_force_move(move);
     } else {
-      maze_arrive(0, false, seg);      // dead end: only way out is back
-      if (maze_next_move() == 'D') {   // that was the last unexplored branch
+      maze_arrive(0, false, seg);      // dead end, only way is back
+      if (maze_next_move() == 'D') {   // that was the last branch
         enter(ST_FINISHED);
         return;
       }
     }
 
   } else if (corner && solveStep < maze_best_len() && maze_best()[solveStep] == move) {
-    // solving: a missed corner that matches the plan still counts as that step
+    // solving: missed corner but its the move we wanted anyway
     solveStep++;
+    solveDriven = 0;
     link_send("STEP %d/%d %c", solveStep, maze_best_len(), move);
   } else {
     link_send("WARN unexpected %s while solving", corner ? "corner" : "dead end");
@@ -659,7 +745,7 @@ static void stUturn(void) {
   enter(ST_FOLLOW);
 }
 
-// back out of a start/end circle onto its line, then turn around on that line
+// back out of the circle onto the line and turn around
 static void stExitCircle(void) {
 
   if (stateFirst) {
@@ -693,7 +779,7 @@ static void stExitCircle(void) {
   }
 }
 
-// phase 0 recoverLine(): sweep if we drifted, full spin otherwise
+// recoverLine() from phase 0: small sweeps if we drifted, full spin otherwise
 static void stRecover(void) {
 
   if (stateFirst) {
@@ -707,7 +793,7 @@ static void stRecover(void) {
     stopCar();
   }
 
-  // wait after a failed search then try again
+  // failed search, wait then try again
   if (waitingRetry) {
     stopCar();
     if (readLine() != 0) {
@@ -731,13 +817,14 @@ static void stRecover(void) {
     stopCar();
 
     if (millis() - centerStart >= ALIGN_TIME) {
-      // keep segMs: the distance to the next node continues from here
+      // keep segMs, still the same segment
       searchTries = 0;
       readyForNode = false;
       lastNodeTime = millis();
       lineLostTime = 0;
       pidReset();
       link_send("FOUND line");
+      afterRecover = true;
       enter(ST_FOLLOW);
     }
     return;
@@ -747,7 +834,7 @@ static void stRecover(void) {
 
   int dir = lastTurnDirection;
 
-  // if we only drifted, sweep one way then the other
+  // drifted: sweep one side then the other
   if (driftLoss) {
     uint32_t t = millis() - searchStart;
     if (t >= 300 && t < 900)
@@ -756,7 +843,7 @@ static void stRecover(void) {
 
   spin(dir, SEARCH_SPEED);
 
-  // give up after max time, retry later
+  // give up for now, retry later
   if (millis() - searchStart >= MAX_SEARCH_TIME) {
 
     stopCar();
@@ -804,7 +891,7 @@ static void stFinished(void) {
   enter(ST_IDLE);
 }
 
-// ---------- wiring tests (TEST_MODE in config.h) ----------
+// wiring tests (TEST_MODE in config.h)
 
 static void sensorTest(void) {
   while (1) {
@@ -833,7 +920,7 @@ static void motorTest(void) {
   }
 }
 
-// ---------- task ----------
+// task
 
 void robot_task(void *arg) {
 
@@ -871,6 +958,6 @@ void robot_task(void *arg) {
       case ST_FINISHED:    stFinished();   break;
     }
 
-    vTaskDelay(1);   // 1 ms, lets the idle task run
+    vTaskDelay(1);   // 1 ms so the idle task can run
   }
 }

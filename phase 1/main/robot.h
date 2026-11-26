@@ -1,6 +1,7 @@
 /*
- * robot.h - the robot's finite state machine (runs as its own FreeRTOS task).
- */
+robot.h
+the state machine task
+*/
 #pragma once
 
 void robot_task(void *arg);

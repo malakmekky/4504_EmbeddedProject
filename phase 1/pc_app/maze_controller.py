@@ -110,7 +110,7 @@ class RobotLink:
         self.map_path = []
 
     def on_notify(self, _char, data: bytearray):
-        # long lines arrive in pieces, a full line ends with '\n'
+        # lines come in pieces, wait for the '\n'
         self.buffer += data.decode(errors="replace")
         while "\n" in self.buffer:
             line, self.buffer = self.buffer.split("\n", 1)
@@ -133,8 +133,7 @@ class RobotLink:
 
         elif word == "NODE":
             print(f"[{now()}] TRAINING  node {rest}")
-            # "NODE 7 (-1970,4686) exits=S END -> B ..." = the end circle, found for the first time
-            # ("END again" on later visits is not repeated)
+            # "NODE 7 (x,y) exits=S END -> B" = found the end circle (first time only)
             if " END -> " in rest:
                 node_id, _, after = rest.partition(" ")
                 pos = after.split()[0].strip("()")
@@ -271,7 +270,7 @@ async def main():
             try:
                 if not await session(device, link):
                     return
-            except Exception as e:  # noqa: BLE001 - keep the app alive and reconnect
+            except Exception as e:  # noqa: BLE001 - dont crash, just reconnect
                 print(f"BLE error: {e}")
 
             print("Reconnecting ...")
