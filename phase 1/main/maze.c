@@ -18,7 +18,7 @@ typedef struct {
   uint8_t exits;            // bit d = line in direction d (N E S W)
   bool circle;              // start or end circle
   int16_t nbr[4];           // node through exit d, -1 = not explored
-  uint8_t skip;             // exits we gave up on (could not get there), v1.31
+  uint8_t skip;             // exits we gave up on (could not get there)
   uint32_t len[4];          // edge length in ms
 } node_t;
 
@@ -29,7 +29,7 @@ static int goalNode = -1;
 static int heading = 0;               // where the car is facing, 0 = N
 static bool exploreDone = false;
 static int lastPlanTarget = -1;       // node we last planned a route to
-static int planRepeat = 0;            // how many times in a row we planned to it (v1.31)
+static int planRepeat = 0;            // how many times in a row we planned to it
 
 // route to the nearest unexplored branch, routePos = where we are on it
 static int16_t route[MAZE_MAX_NODES];
@@ -173,15 +173,10 @@ static int32_t matchTol(uint32_t segMs) {
   return tol;
 }
 
-// look for a node we already have ahead of us near (x, y) = we closed a loop.
-// tolerance grows with how far we drove since we were sure where we are, but only up
-// to MATCH_TOL_MAX, otherwise on a dense track it merges 2 different crossings.
-// the node also has to fit what the sensors see now: every line we already drove
-// from it has to be seen again (1 miss allowed).
-// its exit facing us should be unexplored. if it doesnt have that exit at all the
-// branch was probably missed the first time, still ok but it has to be closer.
-// if its exit facing us is already connected to a node m that is between us and it,
-// we drove over m without seeing it: *via = m (else -1)
+// look for a known node ahead of us near (x, y) = we closed a loop.
+// it has to fit what the sensors see now (every line we drove from it seen again, 1 miss
+// allowed). if its exit facing us already goes to a node m between us and it, we drove
+// over m without seeing it: *via = m (else -1)
 static int findMatch(int prev, int h, int32_t x, int32_t y, uint32_t segMs, uint8_t sensed, int *via) {
 
   int back = opposite(h);
@@ -383,7 +378,7 @@ void maze_arrive(uint8_t relExits, bool circle, uint32_t segMs) {
     arriveHow = skipped ? "known (skipped)" : "known";
     driftMs = 0;
 
-    // v1.31: a node we called a circle shows up as a normal junction now: it was only a wide
+    // a node we called a circle shows up as a normal junction now: it was only a wide
     // crossing, so it is not the end (and the start is node 0, which is never changed)
     if (!circle && cur != 0 && nodes[cur].circle) {
       nodes[cur].circle = false;
@@ -488,7 +483,7 @@ char maze_next_move(void) {
   // 1. unexplored branch here? order: right, straight, left, back
   static const int PREF_RIGHT[4] = { REL_R, REL_S, REL_L, REL_B };
   static const int PREF_LEFT[4]  = { REL_L, REL_S, REL_R, REL_B };
-  const int *PREF = TRAIN_LEFT_FIRST ? PREF_LEFT : PREF_RIGHT;   // v1.37
+  const int *PREF = TRAIN_LEFT_FIRST ? PREF_LEFT : PREF_RIGHT;
   for (int k = 0; k < 4; k++) {
     int d = (heading + PREF[k]) % 4;
     if ((n->exits >> d & 1) && !(n->skip >> d & 1) && n->nbr[d] < 0) {
@@ -542,7 +537,7 @@ char maze_next_move(void) {
   }
 
   if (target < 0) {
-    // everything is mapped: drive back to the end circle and stop there (v1.28)
+    // everything is mapped: drive back to the end circle and stop there
     if (goalNode >= 0 && curNode != goalNode && dist[goalNode] != NO_DIST) {
       link_send("NODE %d %s -> every branch explored, going back to the end", curNode, arriveHow);
       target = goalNode;
@@ -805,7 +800,7 @@ bool maze_load(void) {
   bool ok = nvs_get_str(h, "best", bestPath, &len) == ESP_OK;
   bestLen = ok ? strlen(bestPath) : 0;
 
-  // distances (saved since v1.17), without them the solve just ignores distance
+  // distances, without them the solve just ignores distance
   len = sizeof(bestDist);
   if (nvs_get_blob(h, "bestd", bestDist, &len) != ESP_OK || len != sizeof(uint32_t) * (bestLen + 1))
     memset(bestDist, 0, sizeof(bestDist));

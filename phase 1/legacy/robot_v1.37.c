@@ -225,7 +225,7 @@ static bool retryTurn(int dir, uint32_t *elapsed) {
   return spinToLineAt(dir, 0, MAX_TURN_TIME, elapsed, TURN_SPEED);
 }
 
-// v1.32 (idea from the team 5 reference car): after a turn or after finding the line again,
+// v1.32: after a turn or after finding the line again,
 // turn in place until the line is centered under the car and stays there, THEN follow it.
 // without this the car starts following while it still points a bit off, and loses the line again
 static void alignOnLine(void) {

@@ -1,18 +1,7 @@
 /*
-robot.c  (v1.38 - "zvey drive", v1.41: junction + end detection back to our old v1.37 logic)
-the driving of the working zvey_code.ino car, on our ESP-IDF project:
-  - PD line following with the 9-step error table, a wheel is REVERSED when the
-    correction is bigger than the base speed (the car steers by turning wheels backwards)
-  - kick start (boost) when the wheels start from standing still
-  - junction scan: drive forward, count side hits for 80 ms, stop, look again
-  - tank turns: one wheel forward, the other backward at turnSpeed, 250 ms blind spin,
-    then spin until the center sensor sees the line (gives up after 4 s)
-  - dead end: 450 ms sweep, then a tank u-turn
-  - end bubble: still 4+ sensors black after 300 ms of driving, back out, u-turn
-what stays ours: TRAIN / SOLVE / FORGET / STOP / PATH / STATUS over BLE, and the map in maze.c
-(explores EVERY branch with loops, Dijkstra shortest path, saved in flash). zvey's car only
-used the hand rule, our map decides the turn at every junction.
-The old robot.c (v1.37) is in legacy/robot_v1.37.c
+robot.c
+the driving: state machine, line following, junctions, turns, dead ends.
+the map and the decisions at junctions are in maze.c
 */
 #include <math.h>
 #include <stdbool.h>
@@ -47,8 +36,8 @@ static robot_state_t state = ST_IDLE;
 static run_mode_t mode = MODE_TRAIN;
 
 static bool isStopped = true;           // wheels not turning (next move gets the kick start)
-static int lastError = 0;               // -4..4, like zvey
-static uint32_t lastTurnTime = 0;       // no junction check for 300 ms after a turn
+static int lastError = 0;               // -4..4
+static uint32_t lastTurnTime = 0;
 static uint32_t timeLost = 0;           // when the line disappeared (0 = we see it)
 static uint32_t runStartTime = 0;
 
@@ -80,11 +69,11 @@ static int blackCount(uint8_t s) {
   return n;
 }
 
-// motors with the kick start of zvey's setMotors()
+// motors, with a kick when the wheels start from standing still
 static void setM(int left, int right) {
   if (isStopped && (left != 0 || right != 0)) {
-    drive(left >= 0 ? ZV_BOOST_SPEED : -ZV_BOOST_SPEED, right >= 0 ? ZV_BOOST_SPEED : -ZV_BOOST_SPEED);
-    delay_ms(ZV_BOOST_TIME);
+    drive(left >= 0 ? BOOST_SPEED : -BOOST_SPEED, right >= 0 ? BOOST_SPEED : -BOOST_SPEED);
+    delay_ms(BOOST_TIME);
     isStopped = false;
   }
   drive(constrain(left, -255, 255), constrain(right, -255, 255));
@@ -103,7 +92,7 @@ static void countDriving(void) {
 }
 
 static void afterManeuver(void) {
-  readyForNode = false;                 // v1.41: wait for a centered line before the next node
+  readyForNode = false;
   circleSure = false;
   allBlackSince = 0;
   lastError = 0;
@@ -115,9 +104,9 @@ static void afterManeuver(void) {
 
 // spin (dir 1 = right/clockwise, -1 = left) until the center sensor is on a line.
 // blindMs: spin at least this long first (to get off the line we are on),
-// skip: lines to let pass. gives up after ZV_TURN_TIMEOUT
+// skip: lines to let pass. gives up after TURN_TIMEOUT
 static bool spinToCenter(int dir, uint32_t blindMs, int skip) {
-  setM(dir * ZV_TURN_SPEED, -dir * ZV_TURN_SPEED);
+  setM(dir * SPIN_SPEED, -dir * SPIN_SPEED);
   uint32_t t0 = millis();
   bool seenWhite = false;
   bool ok = false;
@@ -125,8 +114,8 @@ static bool spinToCenter(int dir, uint32_t blindMs, int skip) {
   while (true) {
     uint32_t el = millis() - t0;
     if (link_stop_requested()) break;
-    if (el > ZV_TURN_TIMEOUT) {
-      link_send("WARN turn: no line found in %d ms", ZV_TURN_TIMEOUT);
+    if (el > TURN_TIMEOUT) {
+      link_send("WARN turn: no line found in %d ms", TURN_TIMEOUT);
       break;
     }
     uint8_t s = readLine();
@@ -141,8 +130,6 @@ static bool spinToCenter(int dir, uint32_t blindMs, int skip) {
           ok = true;
           break;
         }
-      } else if (blindMs == 0 && el > 40) {
-        // started on the line and never left it: keep spinning until it has gone white once
       }
     }
     delay_ms(1);
@@ -154,21 +141,21 @@ static bool spinToCenter(int dir, uint32_t blindMs, int skip) {
 
 static void tankTurn(int dir) {
   link_send("TANK TURN %s", dir > 0 ? "RIGHT" : "LEFT");
-  spinToCenter(dir, ZV_TURN_BLIND, 0);
+  spinToCenter(dir, TURN_BLIND_TIME, 0);
 }
 
 // u-turn: dir = the way to spin, skip = side branches to pass on the way round
 static void uTurn(int dir, int skip) {
   link_send("TANK U-TURN %s", dir > 0 ? "CLOCKWISE" : "COUNTER-CLOCKWISE");
-  spinToCenter(dir, ZV_UTURN_BLIND, skip);
+  spinToCenter(dir, UTURN_BLIND_TIME, skip);
 }
 
-// end bubble / start circle reached: back out then turn round
+// circle reached: back out then turn round
 static void backOutAndTurn(void) {
   link_send("BACKING OUT of the circle");
-  setM(-ZV_BASE_SPEED, -ZV_BASE_SPEED);
+  setM(-BASE_SPEED, -BASE_SPEED);
   uint32_t t0 = millis();
-  while (millis() - t0 < ZV_REVERSE_TIME && !link_stop_requested()) delay_ms(1);
+  while (millis() - t0 < REVERSE_TIME && !link_stop_requested()) delay_ms(1);
   stopM();
   delay_ms(200);
   uTurn(1, 0);
@@ -261,7 +248,7 @@ static void handleCommands(void) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// line following (zvey: PD, error -4..4, wheels may reverse)
+// line following: PD on an error of -4..4, a wheel runs backwards if the correction is big
 
 static void followLine(uint8_t s) {
 
@@ -281,10 +268,10 @@ static void followLine(uint8_t s) {
   int errorDiff = error - lastError;
   lastError = error;
 
-  int base = ZV_BASE_SPEED;
+  int base = BASE_SPEED;
   if (mode == MODE_SOLVE) base += SOLVE_SPEED_BOOST;
 
-  int correction = (int)(ZV_KP * error + ZV_KD * errorDiff);
+  int correction = (int)(LINE_KP * error + LINE_KD * errorDiff);
 
   setM(base + correction, base - correction);   // a negative value = that wheel runs backwards
   countDriving();
@@ -301,10 +288,9 @@ static char solveMove(bool left, bool straight, bool right) {
   return m;
 }
 
-// v1.41: our old (v1.37) junction + end detection, the zvey turns stay.
-// we get here when a side pair is black (or all black for a while). read again to make sure,
-// creep forward at SCAN_SPEED and collect the branches, then look at what is ahead.
-// end circle = still (nearly) all black after the creep: 70% of readings 4+ black
+// a side pair is black (or all black for a while). read again to make sure, creep forward and
+// collect the branches, then look at what is ahead.
+// circle = still all black after the creep and 70% of the next readings have 4+ black
 
 static void junction(uint8_t first) {
 
@@ -422,7 +408,7 @@ static void junction(uint8_t first) {
   }
 
   if (move == 'S') {
-    setM(ZV_BASE_SPEED, ZV_BASE_SPEED);
+    setM(BASE_SPEED, BASE_SPEED);
     delay_ms(150);
   } else if (move == 'L') {
     tankTurn(-1);
@@ -443,10 +429,10 @@ static void lineLost(void) {
 
   int dir = lastError < 0 ? -1 : 1;
   bool drift = abs(lastError) >= 3;       // the line slid off the side: not a dead end
-  uint32_t limit = drift ? ZV_DRIFT_SWEEP : ZV_DEAD_END_SWEEP;
+  uint32_t limit = drift ? DRIFT_SWEEP : DEAD_END_SWEEP;
 
   uint32_t t0 = millis();
-  setM(dir * ZV_TURN_SPEED, -dir * ZV_TURN_SPEED);
+  setM(dir * SPIN_SPEED, -dir * SPIN_SPEED);
 
   while (millis() - t0 < limit) {
     if (link_stop_requested()) return;
@@ -500,14 +486,14 @@ static void stLeaveStart(void) {
 
   if (s != 0 && s != ALL_BLACK && !leftBranch(s) && !rightBranch(s)) {
     lastError = 0;
-    lastTurnTime = millis();               // 300 ms without junction checks, like zvey
+    lastTurnTime = millis();
     lastDriveTick = millis();
     segMs = 0;
     enter(ST_FOLLOW);
     return;
   }
 
-  setM(ZV_BASE_SPEED, ZV_BASE_SPEED);
+  setM(BASE_SPEED, BASE_SPEED);
   countDriving();
 
   if (millis() - runStartTime > START_TIMEOUT) {
@@ -524,8 +510,7 @@ static void stFollow(void) {
 
   if (b > 0) timeLost = 0;
 
-  // v1.41 old (v1.37) trigger: all black for a while while driving = a circle (works even when
-  // node checks are paused, the end circle is often right after a corner)
+  // all black for a while while driving = a circle
   if (s == ALL_BLACK) {
     if (allBlackSince == 0)
       allBlackSince = millis();
@@ -545,7 +530,7 @@ static void stFollow(void) {
 
   // a side pair black (11000 / 00011), after a centered line and not right after a turn
   if (readyForNode &&
-      millis() - lastTurnTime > (ZV_TURN_LOCKOUT > COOLDOWN_TIME ? ZV_TURN_LOCKOUT : COOLDOWN_TIME) &&
+      millis() - lastTurnTime > (TURN_LOCKOUT > COOLDOWN_TIME ? TURN_LOCKOUT : COOLDOWN_TIME) &&
       (leftBranch(s) || rightBranch(s))) {
     junction(s);
     return;
@@ -553,8 +538,7 @@ static void stFollow(void) {
 
   if (b == 0) {
     if (timeLost == 0) timeLost = millis();
-    // short gap in the tape: keep going straight a moment before sweeping
-    if (millis() - timeLost > ZV_LOST_TIME)
+    if (millis() - timeLost > LOST_SWEEP_DELAY)
       lineLost();
     else
       countDriving();
@@ -638,17 +622,17 @@ static void motorTest(void) {
   }
 }
 
-// v1.38: tank turn test. spins right 1 s, left 1 s (one wheel forward, the other backward)
+// tank turn test: spin right 1 s, left 1 s
 static void spinTest(void) {
   while (1) {
     printf("SPIN RIGHT (left wheel forward, right wheel backward)\n");
-    setM(ZV_TURN_SPEED, -ZV_TURN_SPEED);
+    setM(SPIN_SPEED, -SPIN_SPEED);
     delay_ms(1000);
     stopM();
     delay_ms(1000);
 
     printf("SPIN LEFT (left wheel backward, right wheel forward)\n");
-    setM(-ZV_TURN_SPEED, ZV_TURN_SPEED);
+    setM(-SPIN_SPEED, SPIN_SPEED);
     delay_ms(1000);
     stopM();
     delay_ms(1000);
