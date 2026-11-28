@@ -206,11 +206,16 @@ static int findMatch(int prev, int h, int32_t x, int32_t y, uint32_t segMs, uint
     int32_t ahead = (n->x - nodes[prev].x) * DX[h] + (n->y - nodes[prev].y) * DY[h];
     if (ahead <= 0) continue;
 
-    int32_t dx = abs(n->x - x);
-    int32_t dy = abs(n->y - y);
+    // error along the line we drove and sideways to it. sideways the map is often a bit off
+    // after a long drive (2 parallel lines a little apart): allow more there, it is the same line
+    int32_t ex = n->x - x, ey = n->y - y;
+    int32_t along = abs(ex * DX[h] + ey * DY[h]);
+    int32_t side = abs(ex * DY[h] - ey * DX[h]);
     bool hadExit = m >= 0 || (n->exits >> back & 1);
     int32_t t = hadExit ? tol : tol / 2;
-    if (dx > t || dy > t) continue;
+    int32_t ts = hadExit && t < MATCH_SIDE_TOL ? MATCH_SIDE_TOL : t;
+    if (along > t || side > ts) continue;
+    int32_t dx = along, dy = side;
 
     // lines we already drove from this node, do we see them now?
     int missed = 0;

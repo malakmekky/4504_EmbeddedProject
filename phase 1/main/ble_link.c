@@ -56,24 +56,28 @@ static void handleCommandText(char *s) {
   while (end > s && isspace((unsigned char)end[-1])) *--end = '\0';
   for (char *p = s; *p; p++) *p = toupper((unsigned char)*p);
 
-  if (strcmp(s, "STOP") == 0) {
-    stopFlag = true;
-    return;
-  }
+  // app words -> the robot's command letters
+  static const struct { const char *word; char key; } WORDS[] = {
+    { "TRAIN", 't' }, { "RESUME", 'r' }, { "SOLVE", 'g' }, { "STOP", 'x' },
+    { "SENSORS", 's' }, { "MOTORTEST", 'm' }, { "PATH", 'p' }, { "MAP", 'p' },
+    { "STATUS", 'o' }, { "ROUTE", 'o' }, { "SAVE", 'w' }, { "LOAD", 'l' },
+    { "FORGET", 'c' }, { "CLEAR", 'c' }, { "HELP", 'h' },
+  };
 
-  robot_cmd_t cmd;
+  char key = 0;
+  for (size_t i = 0; i < sizeof(WORDS) / sizeof(WORDS[0]); i++)
+    if (strcmp(s, WORDS[i].word) == 0) key = WORDS[i].key;
+  if (key == 0 && strlen(s) == 1)
+    key = (char)tolower((unsigned char)s[0]);     // a single letter goes straight through
 
-  if (strcmp(s, "TRAIN") == 0)       cmd = CMD_TRAIN;
-  else if (strcmp(s, "SOLVE") == 0)  cmd = CMD_SOLVE;
-  else if (strcmp(s, "PATH") == 0)   cmd = CMD_PATH;
-  else if (strcmp(s, "STATUS") == 0) cmd = CMD_STATUS;
-  else if (strcmp(s, "FORGET") == 0) cmd = CMD_FORGET;
-  else {
+  if (key == 0) {
     link_send("ERR unknown command '%s'", s);
     return;
   }
 
-  xQueueSend(cmdQueue, &cmd, 0);
+  if (key == 'x')
+    stopFlag = true;
+  xQueueSend(cmdQueue, &key, 0);
 }
 
 static int gatt_access(uint16_t conn, uint16_t attr,
@@ -149,9 +153,9 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
       if (event->subscribe.attr_handle == statusHandle) {
         notifyOn = event->subscribe.cur_notify;
         if (notifyOn) {
-          // app subscribed, send the current state
-          robot_cmd_t cmd = CMD_STATUS;
-          xQueueSend(cmdQueue, &cmd, 0);
+          // app subscribed: send the map the robot has now ('p'), so the viewer is in sync
+          char key = 'p';
+          xQueueSend(cmdQueue, &key, 0);
         }
       }
       break;
@@ -269,8 +273,8 @@ void link_send_wait(const char *fmt, ...) {
   va_end(args);
 }
 
-bool link_get_command(robot_cmd_t *cmd) {
-  return cmdQueue != NULL && xQueueReceive(cmdQueue, cmd, 0) == pdTRUE;
+bool link_get_key(char *c) {
+  return cmdQueue != NULL && xQueueReceive(cmdQueue, c, 0) == pdTRUE;
 }
 
 bool link_stop_requested(void) {
@@ -283,8 +287,8 @@ void link_clear_stop(void) {
 
 void ble_link_init(void) {
 
-  cmdQueue = xQueueCreate(8, sizeof(robot_cmd_t));
-  txQueue = xQueueCreate(24, LINK_MSG_LEN);
+  cmdQueue = xQueueCreate(16, sizeof(char));
+  txQueue = xQueueCreate(48, LINK_MSG_LEN);
 
   ESP_ERROR_CHECK(nimble_port_init());
 

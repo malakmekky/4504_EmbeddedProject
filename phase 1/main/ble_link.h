@@ -2,28 +2,21 @@
 ble_link.h
 bluetooth to the pc app
 service 7a1e0001-3c2b-4d8e-9f10-2b6c5d4e3f21
-  CMD    7a1e0002-...  app writes TRAIN / SOLVE / STOP / PATH / STATUS / FORGET
+  CMD    7a1e0002-...  app writes TRAIN / SOLVE / STOP / PATH / STATUS / FORGET / ...
+                       (or one of the robot's command letters), turned into a letter
   STATUS 7a1e0003-...  we notify text lines ending in '\n' (long ones come in pieces)
 */
 #pragma once
 
 #include <stdbool.h>
 
-#define LINK_MSG_LEN 160
-
-typedef enum {
-  CMD_TRAIN,
-  CMD_SOLVE,
-  CMD_PATH,
-  CMD_STATUS,
-  CMD_FORGET,
-} robot_cmd_t;
+#define LINK_MSG_LEN 320
 
 // start advertising + the send task (after nvs_flash_init)
 void ble_link_init(void);
 
-// get the next command if there is one (doesnt wait)
-bool link_get_command(robot_cmd_t *cmd);
+// next command letter from the app if there is one (doesnt wait)
+bool link_get_key(char *c);
 
 // STOP is a flag not a command so it can stop a turn right away
 bool link_stop_requested(void);

@@ -125,8 +125,10 @@ class LiveLink(mc.RobotLink):
         elif word == "NODE":
             self.live.node(rest)
 
-        if line == "MAP END":
+        if line == "MAP END" or line.startswith("@R"):
             # same as the normal app but draw in the live window instead of a separate png
+            if line.startswith("@R"):          # @R,node,dir,node,...,node = shortest route
+                self.map_path = [int(v) for v in line[3:].split(",")[0::2] if v.isdigit()]
             self.log.write(f"{mc.now()}  {line}\n")
             self.log.flush()
             print(f"[{mc.now()}] map: {len(self.map_nodes)} nodes, {len(self.map_edges)} edges, "
@@ -138,6 +140,12 @@ class LiveLink(mc.RobotLink):
             return
 
         super().handle(line)
+
+    def map_updated(self):
+        # '@N' / '@E' lines: draw the map the robot has so far
+        self.live.nodes = {i: dict(n) for i, n in self.map_nodes.items()}
+        self.live.edges = {tuple(sorted((a, b))) for a, b, _ in self.map_edges}
+        self.live.dirty = True
 
 
 if sys.platform == "win32":

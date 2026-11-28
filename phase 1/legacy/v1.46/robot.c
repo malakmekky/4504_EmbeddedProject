@@ -310,8 +310,9 @@ static void junction(uint8_t first) {
 
     delay_ms(NODE_CONFIRM_TIME);
     uint8_t again = readLine();
-    left = leftBranch(first) && leftBranch(again);
-    right = rightBranch(first) && rightBranch(again);
+    // a side line counts if either reading shows it (needing both missed branches)
+    left = leftBranch(first) || leftBranch(again);
+    right = rightBranch(first) || rightBranch(again);
 
     if (!left && !right) {
       lastDriveTick = millis();           // just noise, keep following
@@ -581,6 +582,9 @@ static void stFinished(void) {
 
 // ---------------------------------------------------------------------------------------------
 // wiring tests (TEST_MODE in config.h)
+#ifndef TEST_MODE
+#define TEST_MODE 0   // not set in config.h = normal driving
+#endif
 
 static void sensorTest(void) {
   while (1) {

@@ -23,5 +23,5 @@ void app_main(void) {
 
   ble_link_init();
 
-  xTaskCreatePinnedToCore(robot_task, "robot", 6144, NULL, 5, NULL, 1);
+  xTaskCreatePinnedToCore(robot_task, "robot", 8192, NULL, 5, NULL, 1);
 }

@@ -10,6 +10,7 @@ and logs every message to pc_app/logs/.
 
 Commands at the prompt:
     train   map the whole maze, robot sends back the map + shortest path
+    resume  keep training with the map the robot already has
     solve   run the shortest path
     stop    stop the motors now
     path    ask the robot for the stored path
@@ -41,6 +42,7 @@ ARROWS = {"L": "←", "S": "↑", "R": "→", "B": "↓"}
 
 COMMANDS = {
     "t": "TRAIN", "train": "TRAIN",
+    "r": "RESUME", "resume": "RESUME",
     "s": "SOLVE", "solve": "SOLVE",
     "x": "STOP", "stop": "STOP",
     "p": "PATH", "path": "PATH",
@@ -123,6 +125,10 @@ class RobotLink:
         self.log.write(f"{now()}  {line}\n")
         self.log.flush()
 
+        if line.startswith("@"):
+            self.handle_at(line)       # map / position lines: logged, not printed
+            return
+
         word, _, rest = line.partition(" ")
 
         if word == "STEP":
@@ -162,6 +168,36 @@ class RobotLink:
 
         else:
             print(f"[{now()}] {line}")
+
+    def handle_at(self, line):
+        # @C clear, @N,id,x,y,exits,flags,visits, @E,a,dir,b,len, @R,node,dir,...,node, @F,reason
+        kind, *f = line[1:].split(",")
+        try:
+            if kind == "C":
+                self.map_nodes, self.map_edges, self.map_path = {}, [], []
+            elif kind == "N":
+                i, x, y, exits, flags = (int(v) for v in f[:5])
+                tag = "S" if flags & 2 else "E" if flags & 4 else "-"
+                self.map_nodes[i] = {"pos": (x, y), "tag": tag,
+                                     "exits": "".join(c for k, c in enumerate("NESW") if exits >> k & 1)}
+            elif kind == "E":
+                a, _, b, length = (int(v) for v in f[:4])
+                self.map_edges = [e for e in self.map_edges if {e[0], e[1]} != {a, b}] + [(a, b, length)]
+            elif kind == "R":
+                self.map_path = [int(v) for v in f[0::2]]
+                self.handle_map("END")
+                return
+            elif kind == "F":
+                print(f"[{now()}] !! FAULT {','.join(f)}")
+                return
+            else:
+                return                 # @P position, @T edge: log only
+            self.map_updated()
+        except (ValueError, IndexError):
+            pass                       # line cut short over BLE
+
+    def map_updated(self):
+        pass                           # the live app redraws here
 
     def handle_map(self, rest):
         kind, *f = rest.split()
@@ -221,7 +257,7 @@ async def session(device, link):
     ) as client:
         print(f"Connected to {device.name} ({device.address})")
         await client.start_notify(STATUS_UUID, link.on_notify)
-        print("Commands: train | solve | stop | path | status | forget | quit\n")
+        print("Commands: train | resume | solve | stop | path | status | forget | quit\n")
 
         while not disconnected.is_set():
             prompt_task = asyncio.create_task(ainput())
@@ -244,7 +280,7 @@ async def session(device, link):
 
             cmd = COMMANDS.get(text)
             if cmd is None:
-                print("Unknown command. Use: train | solve | stop | path | status | forget | quit")
+                print("Unknown command. Use: train | resume | solve | stop | path | status | forget | quit")
                 continue
 
             await client.write_gatt_char(CMD_UUID, cmd.encode(), response=True)

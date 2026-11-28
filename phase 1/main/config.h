@@ -28,9 +28,9 @@ all pins and tuning values
 
 // ---------------- driving (PWM, 255 = max) ----------------
 #define BASE_SPEED          90     // line following
-#define SCAN_SPEED          90     // creeping over a junction
-#define SPIN_SPEED         160     // tank turns and sweeps (one wheel forward, one backward)
-#define BOOST_SPEED        150     // kick when the wheels start from standing still
+#define SCAN_SPEED          70     // creeping over a junction
+#define SPIN_SPEED         110     // tank turns and sweeps (one wheel forward, one backward)
+#define BOOST_SPEED        140     // kick when the wheels start from standing still
 #define BOOST_TIME          40
 #define SOLVE_SPEED_BOOST    0     // extra speed when solving
 
@@ -42,7 +42,7 @@ all pins and tuning values
 #define TURN_BLIND_TIME    250     // spin this long before looking for the new line
 #define UTURN_BLIND_TIME   300
 #define TURN_TIMEOUT      4000     // give up a turn that never finds the line
-#define TURN_LOCKOUT       300     // no junction check this long after a turn
+#define TURN_LOCKOUT       150     // no junction check this long after a turn
 #define REVERSE_TIME       450     // backing out of a circle
 #define DEAD_END_SWEEP     450     // sweep this long before calling it a dead end
 #define DRIFT_SWEEP       1500     // sweep when the line slid off the side
@@ -54,7 +54,7 @@ all pins and tuning values
 #define NODE_TIME          130     // creep while collecting left / right branches
 #define PIVOT_CREEP_TIME    50     // a bit more so the wheels are on the junction
 #define JUNCTION_EXTRA_CREEP_MAX 100  // keep creeping while still on the junction square
-#define COOLDOWN_TIME      200     // min time between 2 junctions
+#define COOLDOWN_TIME      150     // min time between 2 junctions
 #define END_CONFIRM_TIME   120     // circle = 70% of readings in this time have 4+ black
 #define CIRCLE_DRIVE_TIME  150     // all black this long while driving = a circle
 
@@ -66,14 +66,15 @@ all pins and tuning values
 #define TRAIN_LEFT_FIRST     0     // 0 = right exits first, 1 = left exits first
 
 // ---------------- maze map ----------------
-#define MATCH_TOL_FRAC     0.35f   // a new line ends at a known node if within 35% of its length
+#define MATCH_TOL_FRAC     0.25f   // a new line ends at a known node if within 25% of its length
 #define MATCH_TOL_MIN       200    // at least this (ms)
 #define MATCH_TOL_MAX       600    // at most this
 #define MATCH_TOL_EDGE_FRAC 0.6f   // and at most this x the shortest line measured
+#define MATCH_SIDE_TOL      300    // sideways error allowed: a parallel line this close is the same line
 #define CIRCLE_TOL_FRAC    0.30f   // a circle this close to the start is the start
 #define CIRCLE_TOL_MIN      400
 #define CIRCLE_TOL_MAX     1000
 
 #define BLE_DEVICE_NAME "LineBot"
 
-#define TEST_MODE 0   // 0 normal, 1 sensors, 2 each wheel, 3 speed ramp, 4 tank turn
+//#define TEST_MODE 0   // 0 normal, 1 sensors, 2 each wheel, 3 speed ramp, 4 tank turn
