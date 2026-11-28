@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-maze_controller_live.py - TEMPORARY test version (might delete later)
+maze_controller_live.py - live map version (v1.39: works on Windows, macOS and Linux)
 
 same as maze_controller.py (same commands, same logs) but it also opens a window
 that draws the map live while the car is training:
@@ -9,13 +9,15 @@ that draws the map live while the car is training:
   - orange dot = where the car is now
   - when training is done the shortest path is drawn in blue
 
-    .venv/bin/python maze_controller_live.py
+    Mac:      .venv/bin/python maze_controller_live.py
+    Windows:  .\\.venv\\Scripts\\python maze_controller_live.py
 """
 
 import asyncio
 import datetime
 import re
 import sys
+import traceback
 
 import matplotlib
 matplotlib.use("macosx" if sys.platform == "darwin" else "TkAgg")
@@ -138,22 +140,46 @@ class LiveLink(mc.RobotLink):
         super().handle(line)
 
 
-async def ainput(prompt=""):
-    # the normal app reads the keyboard with input() in a thread, but with the map window
-    # open that makes macOS kill python (window code off the main thread). read stdin
-    # from the event loop instead
-    print(prompt, end="", flush=True)
-    loop = asyncio.get_running_loop()
-    fut = loop.create_future()
+if sys.platform == "win32":
+    # windows: the event loop cant watch stdin (no add_reader), so ONE background thread
+    # reads the keyboard and hands the lines to the event loop through a queue. the thread
+    # never touches the map window, that stays on the main thread
+    import threading
+    _queue = None
 
-    def ready():
-        line = sys.stdin.readline()
-        loop.remove_reader(sys.stdin)
-        if not fut.done():
-            fut.set_result(line if line else "quit")   # ctrl+D = quit
+    def _stdin_reader(loop, q):
+        while True:
+            line = sys.stdin.readline()
+            loop.call_soon_threadsafe(q.put_nowait, line if line else "quit")   # ctrl+Z = quit
+            if not line:
+                break
 
-    loop.add_reader(sys.stdin, ready)
-    return await fut
+    async def ainput(prompt=""):
+        global _queue
+        print(prompt, end="", flush=True)
+        if _queue is None:
+            loop = asyncio.get_running_loop()
+            _queue = asyncio.Queue()
+            threading.Thread(target=_stdin_reader, args=(loop, _queue), daemon=True).start()
+        return await _queue.get()
+
+else:
+    async def ainput(prompt=""):
+        # macOS / linux: the normal app reads the keyboard with input() in a thread, but with
+        # the map window open that makes macOS kill python (window code off the main thread).
+        # read stdin from the event loop instead
+        print(prompt, end="", flush=True)
+        loop = asyncio.get_running_loop()
+        fut = loop.create_future()
+
+        def ready():
+            line = sys.stdin.readline()
+            loop.remove_reader(sys.stdin)
+            if not fut.done():
+                fut.set_result(line if line else "quit")   # ctrl+D = quit
+
+        loop.add_reader(sys.stdin, ready)
+        return await fut
 
 
 mc.ainput = ainput   # session() and the retry prompt use this one now
@@ -189,7 +215,7 @@ async def main():
                 if not await mc.session(device, link):
                     break
             except Exception as e:  # noqa: BLE001 - dont crash, just reconnect
-                print(f"BLE error: {e}")
+                print(f"BLE error: {e!r}"); traceback.print_exc()
             print("Reconnecting ...")
 
     redraw.cancel()

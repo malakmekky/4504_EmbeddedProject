@@ -18,6 +18,7 @@ typedef struct {
   uint8_t exits;            // bit d = line in direction d (N E S W)
   bool circle;              // start or end circle
   int16_t nbr[4];           // node through exit d, -1 = not explored
+  uint8_t skip;             // exits we gave up on (could not get there), v1.31
   uint32_t len[4];          // edge length in ms
 } node_t;
 
@@ -27,6 +28,8 @@ static int curNode = 0;
 static int goalNode = -1;
 static int heading = 0;               // where the car is facing, 0 = N
 static bool exploreDone = false;
+static int lastPlanTarget = -1;       // node we last planned a route to
+static int planRepeat = 0;            // how many times in a row we planned to it (v1.31)
 
 // route to the nearest unexplored branch, routePos = where we are on it
 static int16_t route[MAZE_MAX_NODES];
@@ -68,6 +71,7 @@ static int newNode(int32_t x, int32_t y, uint8_t exits, bool circle) {
   n->y = y;
   n->exits = exits;
   n->circle = circle;
+  n->skip = 0;
   for (int d = 0; d < 4; d++) {
     n->nbr[d] = -1;
     n->len[d] = 0;
@@ -86,7 +90,7 @@ static void connect(int a, int d, int b, uint32_t len) {
 
 static bool hasUnexplored(int i) {
   for (int d = 0; d < 4; d++)
-    if ((nodes[i].exits >> d & 1) && nodes[i].nbr[d] < 0)
+    if ((nodes[i].exits >> d & 1) && !(nodes[i].skip >> d & 1) && nodes[i].nbr[d] < 0)
       return true;
   return false;
 }
@@ -300,6 +304,8 @@ void maze_reset(void) {
   goalNode = -1;
   heading = 0;
   exploreDone = false;
+  lastPlanTarget = -1;
+  planRepeat = 0;
   driftMs = 0;
   routeLen = 0;
   rawLen = 0;
@@ -346,13 +352,45 @@ void maze_arrive(uint8_t relExits, bool circle, uint32_t segMs) {
 
   if (p->nbr[h] >= 0) {
 
-    // known edge so we know where we are, average the length
+    // known edge so we know where we are
     cur = p->nbr[h];
-    uint32_t len = (p->len[h] + segMs) / 2;
-    p->len[h] = len;
-    nodes[cur].len[back] = len;
-    arriveHow = "known";
+    uint32_t total = p->len[h];
+    bool skipped = false;
+
+    // we may have driven over junctions without seeing them. if we drove a lot
+    // further than this edge and the next node on the same line fits the distance
+    // much better, then we are at that one
+    for (int k = 0; k < 3 && !circle; k++) {
+      node_t *c = &nodes[cur];
+      int nx = c->nbr[h];
+      if (c->circle || nx < 0) break;
+      uint32_t more = total + c->len[h];
+      int32_t e1 = abs((int32_t)segMs - (int32_t)total);
+      int32_t e2 = abs((int32_t)segMs - (int32_t)more);
+      if (e2 + MATCH_TOL_MIN / 2 >= e1) break;
+      link_send("MISSED node %d on the way (known line)", cur);
+      cur = nx;
+      total = more;
+      skipped = true;
+    }
+
+    // average the length (not when we skipped a node, then it is two edges)
+    if (!skipped) {
+      uint32_t len = (p->len[h] + segMs) / 2;
+      p->len[h] = len;
+      nodes[cur].len[back] = len;
+    }
+    arriveHow = skipped ? "known (skipped)" : "known";
     driftMs = 0;
+
+    // v1.31: a node we called a circle shows up as a normal junction now: it was only a wide
+    // crossing, so it is not the end (and the start is node 0, which is never changed)
+    if (!circle && cur != 0 && nodes[cur].circle) {
+      nodes[cur].circle = false;
+      if (goalNode == cur)
+        goalNode = -1;
+      link_send("NODE %d was not a circle (it has side lines), END forgotten", cur);
+    }
 
   } else {
 
@@ -448,11 +486,15 @@ char maze_next_move(void) {
   node_t *n = &nodes[curNode];
 
   // 1. unexplored branch here? order: right, straight, left, back
-  static const int PREF[4] = { REL_R, REL_S, REL_L, REL_B };
+  static const int PREF_RIGHT[4] = { REL_R, REL_S, REL_L, REL_B };
+  static const int PREF_LEFT[4]  = { REL_L, REL_S, REL_R, REL_B };
+  const int *PREF = TRAIN_LEFT_FIRST ? PREF_LEFT : PREF_RIGHT;   // v1.37
   for (int k = 0; k < 4; k++) {
     int d = (heading + PREF[k]) % 4;
-    if ((n->exits >> d & 1) && n->nbr[d] < 0) {
+    if ((n->exits >> d & 1) && !(n->skip >> d & 1) && n->nbr[d] < 0) {
       routeLen = 0;
+      lastPlanTarget = -1;
+      planRepeat = 0;
       return depart(d, "explore");
     }
   }
@@ -474,14 +516,41 @@ char maze_next_move(void) {
   dijkstra(curNode, dist, prev);
 
   int target = -1;
-  for (int i = 0; i < nodeCount; i++)
-    if (hasUnexplored(i) && dist[i] != NO_DIST && (target < 0 || dist[i] < dist[target]))
-      target = i;
+  for (int tries = 0; tries < MAZE_MAX_NODES; tries++) {
+    target = -1;
+    for (int i = 0; i < nodeCount; i++)
+      if (hasUnexplored(i) && dist[i] != NO_DIST && (target < 0 || dist[i] < dist[target]))
+        target = i;
+
+    if (target < 0)
+      break;
+
+    if (target == lastPlanTarget) planRepeat++;
+    else { lastPlanTarget = target; planRepeat = 1; }
+
+    if (planRepeat <= PLAN_MAX_TRIES)
+      break;
+
+    // we planned to this node again and again and never got there (the map or a turn
+    // is wrong): give up on its unexplored branches so we dont drive in circles forever
+    for (int d = 0; d < 4; d++)
+      if ((nodes[target].exits >> d & 1) && nodes[target].nbr[d] < 0)
+        nodes[target].skip |= 1 << d;
+    link_send("GIVE UP on node %d: planned a route to it %d times and never got there", target, PLAN_MAX_TRIES);
+    lastPlanTarget = -1;
+    planRepeat = 0;
+  }
 
   if (target < 0) {
-    exploreDone = true;
-    link_send("NODE %d %s -> every branch explored", curNode, arriveHow);
-    return 'D';
+    // everything is mapped: drive back to the end circle and stop there (v1.28)
+    if (goalNode >= 0 && curNode != goalNode && dist[goalNode] != NO_DIST) {
+      link_send("NODE %d %s -> every branch explored, going back to the end", curNode, arriveHow);
+      target = goalNode;
+    } else {
+      exploreDone = true;
+      link_send("NODE %d %s -> every branch explored", curNode, arriveHow);
+      return 'D';
+    }
   }
 
   int len = 0;
@@ -526,6 +595,10 @@ void maze_turn_correct(int rel) {
   routeLen = 0;
   if (rawLen > 0)
     rawPath[rawLen - 1] = REL_CH[rel];
+}
+
+bool maze_explored(void) {
+  return exploreDone;
 }
 
 bool maze_goal_found(void) {

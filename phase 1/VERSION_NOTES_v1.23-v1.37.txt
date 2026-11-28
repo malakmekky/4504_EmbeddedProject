@@ -1,0 +1,42 @@
+Add these to embeddedPhase1_versionHistories.rtf (newest first). Files changed: main/robot.c, main/maze.c, main/config.h.
+Not pushed to GitHub. Built (syntax check) on a PC, NOT tested on the car yet.
+
+v1.26 2026-11-27  Calm trial profile in config.h: NORMAL_SPEED 110 -> 95, FOLLOW_MAX_SPEED 150 -> 115,
+                  KP 35 -> 18 (the phase 0 values that worked on this car). Change back if it follows worse.
+v1.25 2026-11-27  robot.c / config.h: if the bar is still on the junction square after the creep (center +
+                  a side pair black) keep creeping, max JUNCTION_EXTRA_CREEP_MAX = 100 ms (0 = off), so
+                  "straight" is read from the line past the junction and not from the junction itself.
+v1.24 2026-11-27  maze.c: a junction missed on a known line. If we drove much further than the known edge and
+                  the next node on the same line fits the distance better, we are at that node (log:
+                  "MISSED node N on the way (known line)"). Simulator (lab track + 4 mazes, 1500 runs each
+                  setting): exact sensors 1500/1500 still; 5% missed junctions 1169 -> 1279; all mistakes at
+                  once (15% distance, 5% missed junction, 5% missed branch, 3% ghost) 706 -> 878.
+v1.23 2026-11-27  robot.c: when a node check is dropped as drift (SKIP drift) the time spent creeping now counts
+                  as driving distance. Before, every SKIP lost ~180 ms of distance (about 165 SKIPs in the
+                  logs), so edges were measured too short.
+
+v1.27 - start kick: the car did not leave the start circle at speed 95 (wheels stalled from standing still). TRAIN/SOLVE now drive forward at KICK_SPEED for START_KICK_TIME (150 ms) before LEAVE_START. Files: robot.c, config.h. Not tested on the car.
+
+v1.28 - (a) when every branch is explored the car drives back to the end circle and prints "MAZE EXPLORED" (maze.c, maze.h, robot.c). (b) FOLLOW kicks the wheels (KICK_SPEED for KICK_TIME) when it starts from standing still (robot.c). Simulator: shortest path found 298/300 at 10% noise, car ends at the end circle in every run. Not tested on the car.
+
+v1.29 - motors too weak at the old speeds: NORMAL_SPEED 95->130, FOLLOW_MAX_SPEED 115->170, SCAN_SPEED 90->120, TURN_SPEED 120->150, SEARCH_SPEED 100->130, KP 18->24 (config.h only). Not tested on the car.
+
+v1.30 - ENA/ENB wires are swapped on the car: PIN_ENA GPIO21 -> 4 and PIN_ENB GPIO4 -> 21 in config.h (or swap the two wires on the L298N and keep the old values). Not tested on the car.
+
+v1.30 (replaces the v1.30 line above) - the ENA/ENB wires were physically swapped on the car and are now fixed on the car, so the pins stay ENA=GPIO21, ENB=GPIO4. Speeds back to the phase 0 values (NORMAL 95, FOLLOW_MAX 115, SCAN 90, TURN 120, SEARCH 100, KP 18). The v1.27/v1.28 kicks stay. Not tested on the car.
+
+v1.31 - from the first real run log: (a) START_KICK_TIME 150 -> 0 and FOLLOW_KICK 0: the kicks threw the car off the line and caused RECOVER loops (config.h, robot.c). (b) maze.c gives up on a node after PLAN_MAX_TRIES = 3 route plans to it in a row ("GIVE UP on node") so a wrong map cannot loop forever. (c) maze.c: a node called a circle that is later seen with side lines becomes a normal junction and END is forgotten ("NODE n was not a circle"). Simulator: 300/300 clean, 297/300 at 10% noise. Not tested on the car.
+
+v1.32 - ideas from the team 5 reference car: (a) slower speeds NORMAL 95->70, FOLLOW_MAX 115->105, SCAN 90->65, SEARCH 100->80 (config.h). (b) alignOnLine(): after a turn, a U-turn and after RECOVER finds the line, spin in place until the line is centered for 70 ms, then follow (robot.c, ALIGN_ON/ALIGN_SPEED/ALIGN_STABLE_TIME/ALIGN_TIMEOUT in config.h). Not tested on the car.
+
+v1.33 - from the 23:12 run log: (a) TRAIN_MAX_TIME 180000 -> 420000 (training hit the limit with 54 nodes). (b) robot.c stFollow: NODE check only when the middle sensor is black. (c) robot.c followLine: HARD_CORRECT, spin in place when |error| >= 1.5 (HARD_ERR). (d) config.h LEFT_TRIM_PCT 92 (car veered right: line slid to the left sensors 17 of 21 drifts). (e) maze.c maze_solve_move: planned L/R not seen but distance fits the map -> trust the saved path. Not tested on the car.
+
+v1.34 - rolled back v1.33. The code is exactly v1.32 again (GitHub-reference version: slower speeds + alignOnLine, plus the v1.31 loop guard and false-circle fix). TRAIN_MAX_TIME is back to 180000. Not tested on the car.
+
+v1.35 - config.h only: speeds up because the car was too slow in the 00:46 trial (NORMAL 70->90, FOLLOW_MAX 105->120, SCAN 65->80, SEARCH 80->95) and START_TIMEOUT 3000->6000 (first try: could not find the line leaving the start). A workaround: the same code ran about twice as fast at 23:12, so the real cause is probably the supply / thin tether wires. Not tested on the car.
+
+v1.36 - robot.c: new TEST_MODE 3 (speed ramp: both wheels forward at PWM 70, 90, 110, 130, 150, 180, 220 for 3 s each) to pick the right NORMAL_SPEED. Only runs when TEST_MODE is 3 in config.h (normal runs are unchanged). Not tested on the car.
+
+v1.37 (2026-11-28) - config.h: speeds and KP back to the GitHub 26 Nov values (NORMAL 110, SCAN 90, FOLLOW_MAX 150, SEARCH 100, KP 35) because 70-90 was too slow; TEST_MODE back to 0. New TRAIN_LEFT_FIRST switch (0 = right exits first, 1 = left first) in config.h and maze.c; exploration is complete either way. Simulator: v1.37 map found the shortest path 327/1000 vs 236/1000 for the GitHub maze.c under heavy noise. Not tested on the car.
+
+v1.36 status (user report 2026-11-28 01:37): run on the car, works, but does not train properly (no log yet).

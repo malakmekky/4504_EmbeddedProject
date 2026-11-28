@@ -48,6 +48,9 @@ char maze_solve_move(int *step, bool left, bool straight, bool right, uint32_t d
 
 bool maze_goal_found(void);
 
+// true when every branch is mapped (and the car is back at the end circle)
+bool maze_explored(void);
+
 // dijkstra start -> end, gives the moves for solving
 bool maze_compute_best(void);
 

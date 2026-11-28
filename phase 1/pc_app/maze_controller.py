@@ -25,6 +25,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import traceback
 
 from bleak import BleakClient, BleakScanner
 
@@ -212,7 +213,12 @@ async def find_robot(name):
 async def session(device, link):
     disconnected = asyncio.Event()
 
-    async with BleakClient(device, disconnected_callback=lambda _c: disconnected.set()) as client:
+    async with BleakClient(
+        device,
+        disconnected_callback=lambda _c: disconnected.set(),
+        timeout=30.0,                                  # windows can be slow to list services
+        winrt={"use_cached_services": False},          # dont trust windows' old cache
+    ) as client:
         print(f"Connected to {device.name} ({device.address})")
         await client.start_notify(STATUS_UUID, link.on_notify)
         print("Commands: train | solve | stop | path | status | forget | quit\n")
@@ -271,7 +277,7 @@ async def main():
                 if not await session(device, link):
                     return
             except Exception as e:  # noqa: BLE001 - dont crash, just reconnect
-                print(f"BLE error: {e}")
+                print(f"BLE error: {e!r}"); traceback.print_exc()
 
             print("Reconnecting ...")
 

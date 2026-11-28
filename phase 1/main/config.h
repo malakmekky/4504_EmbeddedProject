@@ -26,12 +26,12 @@ phase 1 - embedded
 #define PWM_FREQ_HZ 1000           //given PWM
 
 // ---------------- speeds (255 = max) ----------------
-#define NORMAL_SPEED       110     
+#define NORMAL_SPEED       110   // v1.37: back to the 26 Nov GitHub value (v1.32-v1.35 used 70-90, too slow)
 #define TURN_SPEED         120     
-#define SCAN_SPEED          90     
+#define SCAN_SPEED          90   // v1.37: GitHub 26 Nov value
 #define KICK_SPEED         160     
-#define FOLLOW_MAX_SPEED   150     
-#define SEARCH_SPEED       100     
+#define FOLLOW_MAX_SPEED   150   // v1.37: GitHub 26 Nov value
+#define SEARCH_SPEED       100   // v1.37: GitHub 26 Nov value
 #define SOLVE_SPEED_BOOST    0    
 // ---------------- timings (ms) ----------------
 #define KICK_TIME           40     
@@ -53,7 +53,11 @@ phase 1 - embedded
 #define END_CONFIRM_TIME   120     // extra creep to confirm the end circle (70% of readings need 4-5 black)
 #define CIRCLE_DRIVE_TIME  150     // driving over all black this long = a circle, even if node checks are paused
 #define NODE_DRIFT_ERR     1.5f    // line still this far to the side after a "branch" = just drift, not a node
-#define START_TIMEOUT     3000     // max time to drive out of the start circle
+#define JUNCTION_EXTRA_CREEP_MAX 100  // keep creeping this long if the bar is still on the junction (0 = off)
+#define START_TIMEOUT     6000   // v1.35 (was 3000) the slow car did not reach the line in 3 s
+#define START_KICK_TIME      0     // forward kick at KICK_SPEED when a run starts (v1.27, off in v1.31: made the car jump off the line)
+#define FOLLOW_KICK          0     // 1 = kick when FOLLOW starts (v1.28, off in v1.31: it threw the car off the line after RECOVER)
+#define PLAN_MAX_TRIES       3     // v1.31: give up on a node after planning a route to it this many times in a row
 #define START_DELAY       1000     // pause after TRAIN/SOLVE is received
 #define TRAIN_MAX_TIME  180000     // after finding the end, stop exploring after this and use the map we have
 #define UTURN_MAX_TIME    4000     // max time for a 180
@@ -74,7 +78,7 @@ phase 1 - embedded
 
 // line following ---------------------------
 #define DRIFT_ERR          0.9f    // error bigger than this when we lose the line = drifted off
-#define KP                35.0f    // stronger steering, at 25 it drifted off on almost every line (was 25)
+#define KP                35.0f    // v1.37: GitHub 26 Nov value, tuned together with the speeds above
 #define KI                 0.0f   
 #define KD                 0.0f    // wobble
 #define PID_PERIOD_MS        5    
@@ -84,4 +88,29 @@ phase 1 - embedded
 #define BLE_DEVICE_NAME "LineBot"
 
 
-#define TEST_MODE 0
+// align in place after turns / recover (v1.32, from the team 5 car)
+#define ALIGN_ON             1
+#define ALIGN_SPEED         80
+#define ALIGN_STABLE_TIME   70     // line must stay centered this long
+#define ALIGN_TIMEOUT     1500     // give up aligning after this and just follow
+
+#define TRAIN_LEFT_FIRST     0     // v1.37: 0 = try right exits first (default), 1 = try left exits first. same full exploration either way
+
+
+// ---------------- v1.38 "zvey drive" (driving of the working zvey_code.ino car) ----------------
+#define ZV_BASE_SPEED       90     // zvey car: 75. our car was weak at 70-90, raise/lower after the ramp test
+#define ZV_TURN_SPEED      160     // tank turn / sweep speed (one wheel forward, one backward) - zvey: 160
+#define ZV_BOOST_SPEED     150     // kick from standing still - zvey: 150
+#define ZV_BOOST_TIME       40     // ms - zvey: 40
+#define ZV_KP             20.0f    // zvey: 20 (error is -4..4)
+#define ZV_KD             35.0f    // zvey: 35, on the change of the error
+#define ZV_TURN_BLIND      250     // ms of spinning before the center sensor is looked at (90 deg turn) - zvey: 250
+#define ZV_UTURN_BLIND     300     // same for a u-turn - zvey: 300
+#define ZV_TURN_TIMEOUT   4000     // a turn that never finds the line gives up - zvey: 4000
+#define ZV_TURN_LOCKOUT    300     // no junction check this long after a turn - zvey: 300
+#define ZV_REVERSE_TIME    450     // backing out of the end/start circle - zvey: 450
+#define ZV_DEAD_END_SWEEP  450     // sweep before it is a dead end - zvey: 450
+#define ZV_DRIFT_SWEEP    1500     // sweep when the line slid off the side (|error| >= 3)
+#define ZV_LOST_TIME         0     // ms without any black before the sweep starts
+
+#define TEST_MODE 0   // 0 = normal, 2 = wheel test, 3 = speed ramp test (both wheels, PWM 70..220), 4 = tank-turn test (spin right/left)
