@@ -800,6 +800,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C15850"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "420a0715-9cba-4dff-a55e-990404ec601e")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/b4de8398-0689-51c0-9bd2-15d3445098bf")
 		(sheetname "Root")
 		(sheetfile "ECNG4504_Robot_Phase2.kicad_sch")
@@ -950,7 +961,7 @@
 				)
 			)
 		)
-		(property "MPN" "B2B-XH-A"
+		(property "MPN" "B2B-XH-A(LF)(SN)"
 			(at 0 0 270)
 			(layer "F.Fab")
 			(hide yes)
@@ -959,6 +970,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C158012"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "268585ee-5483-4e6d-a410-81f9551a6927")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -1845,7 +1867,7 @@
 				)
 			)
 		)
-		(property "MPN" "25V 100uF 8x10 electrolytic"
+		(property "MPN" "VKMD1001E101MV"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -1854,6 +1876,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C487323"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "c1f28dc2-75ab-494b-81de-3940cd9a16a7")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -2650,6 +2683,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C780769"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "40166fa1-a027-493f-b7a3-fccfc8744bf5")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -4336,7 +4380,7 @@
 				)
 			)
 		)
-		(property "MPN" "B2B-XH-A"
+		(property "MPN" "B2B-XH-A(LF)(SN)"
 			(at 0 0 270)
 			(layer "F.Fab")
 			(hide yes)
@@ -4345,6 +4389,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C158012"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "dffbbef0-e79c-459a-bedb-bf5dfe6ad975")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -5322,6 +5377,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C22808"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "d5159c24-e2f0-4f0f-a412-bc0c69fb6b13")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/4368ee4f-8788-5ad9-b1ef-023d5cfa8f7c")
 		(sheetname "Root")
 		(sheetfile "ECNG4504_Robot_Phase2.kicad_sch")
@@ -5644,7 +5710,7 @@
 				)
 			)
 		)
-		(property "MPN" "Green 0603 LED"
+		(property "MPN" "KT-0603G"
 			(at 0 0 90)
 			(layer "F.Fab")
 			(hide yes)
@@ -5653,6 +5719,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C12624"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "8a6c2a34-6923-4a81-8579-7d1e9d37d7c3")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -6648,7 +6725,7 @@
 				)
 			)
 		)
-		(property "MPN" "TS-1187A or TL3342"
+		(property "MPN" "TL3342F160QG"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -6657,6 +6734,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C2886898"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "c66a4eae-6b98-4c92-a376-7038d41b52f7")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -7415,6 +7503,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C9807"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "076af93a-f65a-4ace-8228-2dad3171cd50")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/2f592821-cdfc-5ca4-8336-41a979b0de14")
 		(sheetname "Root")
 		(sheetfile "ECNG4504_Robot_Phase2.kicad_sch")
@@ -7749,6 +7848,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C45783"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "d1b4704f-5dda-4803-babe-2397bf286dc7")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/d5667a0b-a3fa-5182-9a9a-d7142e7c2143")
 		(sheetname "Root")
 		(sheetfile "ECNG4504_Robot_Phase2.kicad_sch")
@@ -7910,6 +8020,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C15849"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "2e1c9a49-0d45-4527-ab5f-2e8fb8c5079e")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/02cc6316-dad1-5797-a925-fbd1355a19cf")
 		(sheetname "Root")
 		(sheetfile "ECNG4504_Robot_Phase2.kicad_sch")
@@ -8068,6 +8189,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C45783"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "f1b12547-0e2d-47b0-b7b3-ec13b5a8320e")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -8513,7 +8645,7 @@
 				)
 			)
 		)
-		(property "MPN" "Blue 0603 LED"
+		(property "MPN" "19-217/BHC-ZL1M2RY/3T"
 			(at 0 0 90)
 			(layer "F.Fab")
 			(hide yes)
@@ -8522,6 +8654,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C72041"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "8b04b255-3747-4b77-9313-afbb424413fa")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -9171,7 +9314,7 @@
 				)
 			)
 		)
-		(property "MPN" "B2B-XH-A"
+		(property "MPN" "B2B-XH-A(LF)(SN)"
 			(at 0 0 90)
 			(layer "F.Fab")
 			(hide yes)
@@ -9180,6 +9323,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C158012"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "bb783864-4e20-40af-9b34-22183fe31356")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -9468,6 +9622,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C9807"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "0aa6995f-9fc0-40f7-aff1-bdfd08c65378")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -9794,6 +9959,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C2044594"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "04e41b87-8e0e-498a-b58d-5364bf835d09")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -10738,6 +10914,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C22808"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "9e9d8a9e-fe0d-4f79-bf17-2cdc33f42b01")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/0310c6ef-b519-5c61-94d6-17abdbf5797f")
 		(sheetname "Root")
 		(sheetfile "ECNG4504_Robot_Phase2.kicad_sch")
@@ -10896,6 +11083,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C9807"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "fbd1d19d-38b9-4054-a898-cf3b000fa8dd")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -11221,7 +11419,7 @@
 				)
 			)
 		)
-		(property "MPN" "KF128-5.08-2P"
+		(property "MPN" "KF128-5.08-2P-AA"
 			(at 0 0 90)
 			(layer "F.Fab")
 			(hide yes)
@@ -11230,6 +11428,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C474952"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "a89a8196-78dc-4275-9cb4-f2f011802ecc")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -11600,6 +11809,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C22808"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "ace22f0f-d2f7-499e-9432-d4526de570f9")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/6bf4c8be-b48a-5265-8a3f-3853e31eab1d")
 		(sheetname "Root")
 		(sheetfile "ECNG4504_Robot_Phase2.kicad_sch")
@@ -11742,7 +11962,7 @@
 				)
 			)
 		)
-		(property "MPN" "TS-1187A or TL3342"
+		(property "MPN" "TL3342F160QG"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -11751,6 +11971,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C2886898"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "0695b2ac-0139-4b0e-aa2c-e90b27d2afb5")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -12325,7 +12556,7 @@
 				)
 			)
 		)
-		(property "MPN" "B2B-XH-A"
+		(property "MPN" "B2B-XH-A(LF)(SN)"
 			(at 0 0 90)
 			(layer "F.Fab")
 			(hide yes)
@@ -12334,6 +12565,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C158012"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "dbb7950d-eee4-4989-8da4-a4e60c2347d2")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -12625,6 +12867,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C22808"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "918c2f43-6f03-4666-bb28-94df97b6e2a6")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/fa246f91-2930-5794-a9ef-f509054b5906")
 		(sheetname "Root")
 		(sheetfile "ECNG4504_Robot_Phase2.kicad_sch")
@@ -12783,6 +13036,17 @@
 				(font
 					(size 1.27 1.27)
 					(thickness 0.15)
+				)
+			)
+		)
+		(property "LCSC" "C22808"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "426fca6f-b672-42fc-952b-4a6fb7ece4f8")
+			(effects
+				(font
+					(size 1.27 1.27)
 				)
 			)
 		)
@@ -13608,7 +13872,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "ITR8307/S17/TR8"
+		(property "MPN" "ITR8307/S17/TR8(B)"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)
@@ -13619,6 +13883,17 @@
 					(thickness 0.15)
 				)
 				(justify mirror)
+			)
+		)
+		(property "LCSC" "C81632"
+			(at 0 0 0)
+			(layer "B.SilkS")
+			(hide yes)
+			(uuid "e1d8d841-14e6-4ce9-b042-78c015bc8828")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
 			)
 		)
 		(path "/ed517669-dd0d-507d-a823-4cecd3a41bc0")
@@ -14055,7 +14330,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "ITR8307/S17/TR8"
+		(property "MPN" "ITR8307/S17/TR8(B)"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)
@@ -14066,6 +14341,17 @@
 					(thickness 0.15)
 				)
 				(justify mirror)
+			)
+		)
+		(property "LCSC" "C81632"
+			(at 0 0 0)
+			(layer "B.SilkS")
+			(hide yes)
+			(uuid "f8febc6e-0781-433f-9cd9-d360b5e0d175")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
 			)
 		)
 		(path "/33e3088f-e55b-50c6-bb6f-4123a1d571f5")
@@ -14502,7 +14788,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "ITR8307/S17/TR8"
+		(property "MPN" "ITR8307/S17/TR8(B)"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)
@@ -14513,6 +14799,17 @@
 					(thickness 0.15)
 				)
 				(justify mirror)
+			)
+		)
+		(property "LCSC" "C81632"
+			(at 0 0 0)
+			(layer "B.SilkS")
+			(hide yes)
+			(uuid "c343d035-d230-43f0-a723-787ed17143f3")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
 			)
 		)
 		(path "/14caf5b7-8453-5c5a-ac83-d807ab27b7d0")
@@ -14949,7 +15246,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "ITR8307/S17/TR8"
+		(property "MPN" "ITR8307/S17/TR8(B)"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)
@@ -14960,6 +15257,17 @@
 					(thickness 0.15)
 				)
 				(justify mirror)
+			)
+		)
+		(property "LCSC" "C81632"
+			(at 0 0 0)
+			(layer "B.SilkS")
+			(hide yes)
+			(uuid "f14eed00-1f4c-4aed-8a87-524cea5941ae")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
 			)
 		)
 		(path "/9896a8ec-b841-5ee7-96ad-00cd23f4823b")
@@ -15396,7 +15704,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "ITR8307/S17/TR8"
+		(property "MPN" "ITR8307/S17/TR8(B)"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)
@@ -15407,6 +15715,17 @@
 					(thickness 0.15)
 				)
 				(justify mirror)
+			)
+		)
+		(property "LCSC" "C81632"
+			(at 0 0 0)
+			(layer "B.SilkS")
+			(hide yes)
+			(uuid "e273daed-3de8-4819-8954-ff4d809a3436")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
 			)
 		)
 		(path "/4524c1bb-0f72-5dd0-8e40-0e7c48115c21")
